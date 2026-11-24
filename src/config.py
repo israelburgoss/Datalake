@@ -1,0 +1,51 @@
+import os
+from dotenv import load_dotenv
+import pyodbc
+
+load_dotenv(override=True)
+
+SQL_SERVER = os.getenv("SQL_SERVER")
+SQL_USER = os.getenv("SQL_USER")
+SQL_PASSWORD = os.getenv("SQL_PASSWORD")
+SQL_DATABASE = os.getenv("SQL_DATABASE")
+DL_ACCOUNT_URL = os.getenv("DL_ACCOUNT_URL")
+DL_FILESYSTEM = os.getenv("DL_FILESYSTEM")
+DL_SAS_TOKEN = os.getenv("DL_SAS_TOKEN")
+RUTA_SALIDA = os.getenv("RUTA_SALIDA")
+
+ANIO_PROCESO = 2026
+
+_VARIABLES = {
+    "SQL_SERVER": SQL_SERVER,
+    "SQL_USER": SQL_USER,
+    "SQL_PASSWORD": SQL_PASSWORD,
+    "SQL_DATABASE": SQL_DATABASE,
+    "DL_ACCOUNT_URL": DL_ACCOUNT_URL,
+    "DL_FILESYSTEM": DL_FILESYSTEM,
+    "DL_TOKEN": DL_SAS_TOKEN,
+    "RUTA_SALIDA": RUTA_SALIDA,
+}
+
+BASES_PERMITIDAS = {
+    SQL_DATABASE
+}
+
+_faltantes = [nombre for nombre, valor in _VARIABLES.items() if not valor]
+
+if _faltantes:
+    raise SystemExit("Faltan variables en el archivo .env: " + ", ".join(_faltantes))
+
+SQL_CONN_BASE = (
+    "DRIVER={ODBC Driver 18 for SQL SERVER};"
+    f"SERVER={SQL_SERVER};"
+    f"UID={SQL_USER};"
+    f"PWD={{{SQL_PASSWORD}}};"
+    "ENCRYPT=yes;"
+    "TrustServerCertificate=no;"
+)
+
+def cadena_conexion(nombre_base:str) -> str:
+    if nombre_base not in BASES_PERMITIDAS:
+        raise ValueError("Nombre de base de datos no permitido")
+
+    return SQL_CONN_BASE + "DATABASE=" + nombre_base + ";"

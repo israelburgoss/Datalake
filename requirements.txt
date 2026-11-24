@@ -1,0 +1,4 @@
+azure-storage-file-datalake==12.17.0
+pyodbc==5.5.0
+python-dotenv==1.2.4
+azure-identity==1.19.0

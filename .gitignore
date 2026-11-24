@@ -1,0 +1,13 @@
+# Secretos y configuración local
+.env
+.env.*
+
+# Entorno virtual y artefactos de Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# Configuración local del IDE
+.idea/
+
+Base de datos de Seedbilling.md
