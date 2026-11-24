@@ -1,6 +1,8 @@
+import argparse
 from datetime import date
 
 from src.base_datos import obtener_claves_pendientes
+from src.ciclo import procesar_meses
 from src.clave_acceso import desglosar, es_valida
 from src.config import ANIO_PROCESO, SQL_DATABASE
 from src.data_lake import existe_comprobante
@@ -48,6 +50,22 @@ def procesar_suscriptor_mes(id_suscriptor: str, mes: int) -> list[dict]:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--modo-nocturno", action="store_true")
+    parser.add_argument("--id-suscriptor")
+    args = parser.parse_args()
+
+    if args.modo_nocturno:
+        if not args.id_suscriptor or not args.id_suscriptor.isdigit():
+            parser.error("--id-suscriptor debe ser un número en --modo-nocturno")
+
+        rutas = procesar_meses(
+            args.id_suscriptor, procesar_suscriptor_mes, guardar_reporte
+        )
+        for ruta in rutas:
+            print(f"Reporte guardado en: {ruta}")
+        return
+
     id_suscriptor = pedir_id_suscriptor()
     mes = pedir_mes()
     resultados = procesar_suscriptor_mes(id_suscriptor, mes)
