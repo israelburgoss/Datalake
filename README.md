@@ -39,7 +39,11 @@ pip install requests openpyxl
 
 `requests` y `openpyxl` son necesarios pero no están declarados en `requirements.txt`. Los paquetes `azure-*` sí están declarados, aunque el código actual no los importa.
 
-No hay tests automatizados ni pipeline de CI en el repositorio.
+No hay pipeline de CI. Las verificaciones lógicas están en `scripts/verificar_nocturno.py` y se ejecutan así:
+
+```powershell
+.venv\Scripts\python.exe scripts/verificar_nocturno.py
+```
 
 ---
 
@@ -90,7 +94,12 @@ id_suscriptor: 39
 mes (2-10): 5
 ```
 
-No hay argumentos de línea de comandos.
+Argumentos disponibles:
+
+- `--modo-nocturno`: ejecuta la ventana programada sin preguntar nada.
+- `--id-suscriptor 40`: junto con `--modo-nocturno`, procesa solo ese suscriptor de forma manual.
+
+La ejecución programada se describe en la sección 11.
 
 Para ver los suscriptores disponibles, el documento `Base de datos de Seedbilling.md` indica la consulta de referencia:
 
@@ -239,7 +248,7 @@ CLAVE: <49 dígitos> | RUC: <13 dígitos> | ID SUSCRIPTOR: 39 | OK
 
 `src/exportar_excel.py` genera un libro con una sola hoja, nombrada con el mes en español (`Enero` ... `Octubre`).
 
-- Ruta: `RUTA_SALIDA/reporte_suscriptor{id_suscriptor}_{mes}_{anio}.xlsx`.
+- Ruta: `RUTA_SALIDA/Suscriptor {id_suscriptor}/reporte_suscriptor{id_suscriptor}_{mes}_{anio}.xlsx`.
 - La carpeta se crea con `mkdir(parents=True, exist_ok=True)`.
 - Título en `A1:E1`, centrado y en negrita.
 - Fila 2 con encabezados: `FECHA`, `CLAVE DE ACCESO`, `RUC`, `ID_SUSCRIPTOR`, `ESTADO EN EL DATALAKE`.
@@ -255,7 +264,7 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 
 | Archivo | Responsabilidad |
 | --- | --- |
-| `main.py` | Entrada del programa y orquestación del flujo. |
+| `main.py` | Entrada del programa, modo interactivo y modo nocturno. |
 | `src/config.py` | Variables de entorno, validación, cadena ODBC y año fijo. |
 | `src/entrada.py` | Lectura y validación de `id_suscriptor` y `mes` por consola. |
 | `src/fechas.py` | Selección de días y rangos `[inicio, fin)`. |
@@ -264,8 +273,14 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 | `src/data_lake.py` | Construcción de la ruta, listado REST, reintentos, caché y búsqueda. |
 | `src/reporte.py` | Impresión de encabezados y resultados en consola. |
 | `src/exportar_excel.py` | Construcción y guardado del `.xlsx`. |
+| `src/suscriptores.py` | Los 89 IDs de la cola nocturna, del 40 al 146. |
+| `src/estado.py` | Lectura y escritura de `estado/finalizadas.json`. |
+| `src/ciclo.py` | Recorrido de meses, log por suscriptor y bucle nocturno. |
+| `scripts/ejecutar_datalake_nocturno.ps1` | Script que ejecuta `main.py --modo-nocturno` y escribe el log global. |
+| `scripts/instalar_tarea_nocturna.ps1` | Crea o actualiza la tarea `Datalake-Nocturna`. |
+| `scripts/verificar_nocturno.py` | Verificaciones con `assert`, sin credenciales. |
 | `requirements.txt` | Dependencias declaradas (incompletas, ver sección 2). |
-| `Base de datos de Seedbilling.md` | Referencia manual de suscriptores. |
+| `Base de datos de Seedbilling.md` | Referencia manual local, ignorada por Git; sus IDs están copiados en `src/suscriptores.py`. |
 
 `src/reporte.py` también contiene `mostrar_claves()`, que no se usa en el flujo actual.
 
@@ -284,6 +299,11 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 | Cambiar reintentos, timeout o caché | `src/data_lake.py` (`_descargar_listado`, `listar_nombres`). |
 | Cambiar columnas o nombre del Excel | `src/exportar_excel.py`. |
 | Cambiar texto de consola | `src/reporte.py` y `main.py`. |
+| Cambiar la lista de suscriptores | `src/suscriptores.py`. |
+| Cambiar el archivo de finalizados | `src/estado.py`. |
+| Cambiar meses, intervalo o fin de ventana | `src/ciclo.py` (`MESES`, `ejecutar_nocturno`). |
+| Cambiar el horario de la tarea | `scripts/instalar_tarea_nocturna.ps1`. |
+| Cambiar el log global | `scripts/ejecutar_datalake_nocturno.ps1`. |
 
 ---
 
@@ -295,3 +315,82 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 - La conexión a SQL ya es de solo lectura; mantenerlo así.
 - El reporte puede contener RUC y claves de acceso: tratarlo como dato sensible.
 - Los días consultados y el `TOP 100` limitan la cobertura: un resultado limpio no garantiza que no existan pendientes fuera de la muestra.
+
+---
+
+## 11. Ejecución nocturna programada
+
+El Programador de tareas de Windows ejecuta `Datalake-Nocturna` todos los días a las 00:00, solo con la sesión iniciada del usuario actual. La tarea no guarda contraseña y evita iniciar una segunda instancia si la anterior sigue corriendo.
+
+La tarea lanza `scripts/ejecutar_datalake_nocturno.ps1`. Ese script entra a la raíz del proyecto, usa `.venv\Scripts\python.exe`, corre `python main.py --modo-nocturno` y anexa la salida a `logs/nocturno_yyyyMMdd.log`.
+
+### 11.1 Cola y estado
+
+- `src/suscriptores.py` contiene 89 IDs: del 40 al 146, tal como aparecen en `Base de datos de Seedbilling.md`.
+- `estado/finalizadas.json` guarda los IDs ya procesados. Es un archivo local, ignorado por Git.
+- Si el archivo no existe, arranca vacío. Si está corrupto, el programa se detiene para no repetir consultas a ciegas.
+- En cada ciclo se procesan todos los suscriptores pendientes. Después de cada suscriptor correcto se guarda el JSON de inmediato.
+- Si un suscriptor falla, su traceback queda en su log, no se marca como finalizado y queda para el siguiente ciclo.
+
+### 11.2 Ventana y repetición
+
+- El bucle arranca a las 00:00 y termina a las 03:00.
+- Al terminar un ciclo, espera hasta el siguiente corte de 30 minutos (`:00` o `:30`) y vuelve a consultar solo los pendientes.
+- Si un suscriptor está en curso cuando llegan las 03:00, se termina y recién después se detiene el bucle.
+- Si no quedan pendientes, se registra y se termina antes de las 03:00.
+- Si se ejecuta fuera de la ventana, no consulta nada.
+
+### 11.3 Salida por suscriptor
+
+Cada suscriptor tiene su carpeta:
+
+```text
+RUTA_SALIDA/Suscriptor {id}/
+├── ejecucion_yyyyMMdd_HHMM.log
+├── reporte_suscriptor{id}_febrero_2026.xlsx
+├── reporte_suscriptor{id}_marzo_2026.xlsx
+└── ... hasta octubre
+```
+
+El `.log` contiene los encabezados de día, las claves evaluadas y sus estados. El log global `logs/nocturno_yyyyMMdd.log` guarda la salida de la tarea: rutas de Excel, avisos de fallos y mensajes de inicio/fin.
+
+### 11.4 Instalar, verificar y desinstalar
+
+Instalar o actualizar la tarea:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "scripts\instalar_tarea_nocturna.ps1"
+```
+
+Verificar:
+
+```powershell
+Get-ScheduledTask -TaskName "Datalake-Nocturna" | Format-List TaskName,State
+(Get-ScheduledTask -TaskName "Datalake-Nocturna").Triggers
+```
+
+Ejecutar manualmente sin esperar a las 00:00:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "scripts\ejecutar_datalake_nocturno.ps1"
+```
+
+Procesar un solo suscriptor de forma manual:
+
+```powershell
+.venv\Scripts\python.exe main.py --modo-nocturno --id-suscriptor 40
+```
+
+Desinstalar:
+
+```powershell
+Unregister-ScheduledTask -TaskName "Datalake-Nocturna" -Confirm:$false
+```
+
+### 11.5 Verificación local
+
+```powershell
+.venv\Scripts\python.exe scripts/verificar_nocturno.py
+```
+
+Ese script valida la cola, el estado, el recorrido de meses, las rutas, los logs por suscriptor, la reanudación, el corte de las 03:00 y el contenido de los `.ps1`. No hace consultas a SQL ni a Azure.
