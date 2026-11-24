@@ -6,7 +6,7 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
 
-from src import estado
+from src import ciclo, estado
 from src.suscriptores import SUSCRIPTORES
 
 assert len(SUSCRIPTORES) == 89
@@ -35,4 +35,25 @@ with tempfile.TemporaryDirectory() as temporal:
     else:
         raise AssertionError("Un JSON corrupto debía fallar")
 
+llamadas = []
+
+
+def procesar_falso(id_suscriptor, mes):
+    llamadas.append(("procesar", id_suscriptor, mes))
+    return []
+
+
+def guardar_falso(id_suscriptor, mes, resultados):
+    llamadas.append(("guardar", id_suscriptor, mes))
+    return f"reporte_{mes}"
+
+
+rutas = ciclo.procesar_meses("40", procesar_falso, guardar_falso)
+
+assert rutas == [f"reporte_{mes}" for mes in range(2, 11)]
+assert [mes for accion, _, mes in llamadas if accion == "procesar"] == list(range(2, 11))
+assert [mes for accion, _, mes in llamadas if accion == "guardar"] == list(range(2, 11))
+assert all(id_suscriptor == "40" for _, id_suscriptor, _ in llamadas)
+
 print("Verificación de Fase 2 OK")
+print("Verificación de Fase 4 OK")
