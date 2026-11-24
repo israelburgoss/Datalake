@@ -201,8 +201,24 @@ with tempfile.TemporaryDirectory() as temporal:
 
     assert llamadas == []
 
+ejecutar = (RAIZ / "scripts" / "ejecutar_datalake_nocturno.ps1").read_text(encoding="utf-8")
+instalar = (RAIZ / "scripts" / "instalar_tarea_nocturna.ps1").read_text(encoding="utf-8")
+
+assert "--modo-nocturno" in ejecutar
+assert ".venv\\Scripts\\python.exe" in ejecutar
+assert "main.py" in ejecutar
+assert "logs" in ejecutar
+assert "exit $LASTEXITCODE" in ejecutar
+
+assert "Datalake-Nocturna" in instalar
+assert "-Daily -At 00:00" in instalar
+assert "IgnoreNew" in instalar
+assert "Interactive" in instalar
+assert "Register-ScheduledTask" in instalar
+
 print("Verificación de Fase 2 OK")
 print("Verificación de Fase 4 OK")
 print("Verificación de Fase 5 OK")
 print("Verificación de Fase 6 OK")
 print("Verificación de Fase 7 OK")
+print("Verificación de Fase 8 OK")
