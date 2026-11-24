@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -6,7 +7,19 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
 
-from src import ciclo, estado
+for variable in (
+    "SQL_SERVER",
+    "SQL_USER",
+    "SQL_PASSWORD",
+    "SQL_DATABASE",
+    "DL_ACCOUNT_URL",
+    "DL_FILESYSTEM",
+    "DL_SAS_TOKEN",
+    "RUTA_SALIDA",
+):
+    os.environ.setdefault(variable, "prueba")
+
+from src import ciclo, estado, exportar_excel
 from src.suscriptores import SUSCRIPTORES
 
 assert len(SUSCRIPTORES) == 89
@@ -55,5 +68,15 @@ assert [mes for accion, _, mes in llamadas if accion == "procesar"] == list(rang
 assert [mes for accion, _, mes in llamadas if accion == "guardar"] == list(range(2, 11))
 assert all(id_suscriptor == "40" for _, id_suscriptor, _ in llamadas)
 
+with tempfile.TemporaryDirectory() as temporal:
+    exportar_excel.RUTA_SALIDA = temporal
+
+    ruta = exportar_excel.ruta_archivo("40", 2)
+
+    assert ruta.parent == Path(temporal) / "Suscriptor 40"
+    assert ruta.parent.is_dir()
+    assert ruta.name == "reporte_suscriptor40_febrero_2026.xlsx"
+
 print("Verificación de Fase 2 OK")
 print("Verificación de Fase 4 OK")
+print("Verificación de Fase 5 OK")
