@@ -2,6 +2,7 @@ import json
 import os
 import sys
 import tempfile
+from datetime import datetime, timedelta
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -115,7 +116,93 @@ with tempfile.TemporaryDirectory() as temporal:
     assert "antes del error" in texto
     assert "ValueError: boom" in texto
 
+with tempfile.TemporaryDirectory() as temporal:
+    ciclo.RUTA_SALIDA = temporal
+    ciclo.estado.RUTA_ESTADO = Path(temporal) / "finalizadas.json"
+    ciclo.estado.SUSCRIPTORES = ["40", "41", "42"]
+
+    reloj = {"t": datetime(2026, 11, 25, 0, 0)}
+    esperas = []
+    intentos = {"41": 0}
+
+    def ahora():
+        return reloj["t"]
+
+    def dormir(segundos):
+        esperas.append(segundos)
+        reloj["t"] += timedelta(seconds=segundos)
+
+    def procesar_con_reintento(id_suscriptor, mes):
+        if id_suscriptor == "41" and intentos["41"] == 0:
+            intentos["41"] += 1
+            raise ValueError("fallo temporal")
+        return []
+
+    def guardar_falso(id_suscriptor, mes, resultados):
+        return f"reporte_{id_suscriptor}_{mes}"
+
+    ciclo.ejecutar_nocturno(
+        procesar_con_reintento, guardar_falso, ahora=ahora, dormir=dormir
+    )
+
+    assert ciclo.estado.cargar_finalizadas() == {"40", "41", "42"}
+    assert intentos["41"] == 1
+    assert esperas == [1800]
+
+with tempfile.TemporaryDirectory() as temporal:
+    ciclo.RUTA_SALIDA = temporal
+    ciclo.estado.RUTA_ESTADO = Path(temporal) / "finalizadas.json"
+    ciclo.estado.SUSCRIPTORES = ["40", "41"]
+
+    reloj = {"t": datetime(2026, 11, 25, 2, 50)}
+
+    def ahora():
+        return reloj["t"]
+
+    def dormir(segundos):
+        reloj["t"] += timedelta(seconds=segundos)
+
+    def procesar_cruza(id_suscriptor, mes):
+        if id_suscriptor == "40" and mes == 2:
+            reloj["t"] += timedelta(minutes=15)
+        return []
+
+    def guardar_falso(id_suscriptor, mes, resultados):
+        return f"reporte_{id_suscriptor}_{mes}"
+
+    ciclo.ejecutar_nocturno(procesar_cruza, guardar_falso, ahora=ahora, dormir=dormir)
+
+    finalizadas = ciclo.estado.cargar_finalizadas()
+    assert finalizadas == {"40"}
+    assert ciclo.estado.pendientes(finalizadas) == ["41"]
+
+with tempfile.TemporaryDirectory() as temporal:
+    ciclo.RUTA_SALIDA = temporal
+    ciclo.estado.RUTA_ESTADO = Path(temporal) / "finalizadas.json"
+    ciclo.estado.SUSCRIPTORES = ["40"]
+
+    reloj = {"t": datetime(2026, 11, 25, 3, 30)}
+    llamadas = []
+
+    def ahora():
+        return reloj["t"]
+
+    def dormir(segundos):
+        raise AssertionError("Fuera de ventana no debía dormir")
+
+    def procesar_nunca(id_suscriptor, mes):
+        llamadas.append((id_suscriptor, mes))
+        return []
+
+    def guardar_falso(id_suscriptor, mes, resultados):
+        return f"reporte_{id_suscriptor}_{mes}"
+
+    ciclo.ejecutar_nocturno(procesar_nunca, guardar_falso, ahora=ahora, dormir=dormir)
+
+    assert llamadas == []
+
 print("Verificación de Fase 2 OK")
 print("Verificación de Fase 4 OK")
 print("Verificación de Fase 5 OK")
 print("Verificación de Fase 6 OK")
+print("Verificación de Fase 7 OK")
