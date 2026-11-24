@@ -10,9 +10,7 @@ from src.fechas import dias_a_consultar, rango_de_dia
 from src.reporte import mostrar_encabezado_dia, mostrar_resultado
 
 
-def main() -> None:
-    id_suscriptor = pedir_id_suscriptor()
-    mes = pedir_mes()
+def procesar_suscriptor_mes(id_suscriptor: str, mes: int) -> list[dict]:
     resultados = []
 
     for dia in dias_a_consultar(mes):
@@ -45,6 +43,14 @@ def main() -> None:
                 "fecha": fecha, "clave": clave, "ruc": ruc,
                 "id": id_suscriptor, "estado": estado,
             })
+
+    return resultados
+
+
+def main() -> None:
+    id_suscriptor = pedir_id_suscriptor()
+    mes = pedir_mes()
+    resultados = procesar_suscriptor_mes(id_suscriptor, mes)
 
     ruta = guardar_reporte(id_suscriptor, mes, resultados)
     print(f"\nReporte guardado en: {ruta}")
