@@ -45,7 +45,7 @@ def escribir_filas(hoja, resultados: list[dict]) -> None:
         fila += 1
 
 def ruta_archivo(id_suscriptor: str, mes: int) -> Path:
-    carpeta = Path(RUTA_SALIDA)
+    carpeta = Path(RUTA_SALIDA) / f"Suscriptor {id_suscriptor}"
     carpeta.mkdir(parents=True, exist_ok=True)
 
     nombre = f"reporte_suscriptor{id_suscriptor}_{MESES[mes - 1].lower()}_{ANIO_PROCESO}.xlsx"
