@@ -77,6 +77,45 @@ with tempfile.TemporaryDirectory() as temporal:
     assert ruta.parent.is_dir()
     assert ruta.name == "reporte_suscriptor40_febrero_2026.xlsx"
 
+with tempfile.TemporaryDirectory() as temporal:
+    ciclo.RUTA_SALIDA = temporal
+
+    def procesar_con_print(id_suscriptor, mes):
+        print(f"procesando {mes}")
+        return []
+
+    def guardar_falso(id_suscriptor, mes, resultados):
+        return f"reporte_{mes}"
+
+    rutas = ciclo.procesar_suscriptor("40", procesar_con_print, guardar_falso)
+
+    assert len(rutas) == 9
+
+    carpeta = Path(temporal) / "Suscriptor 40"
+    logs = list(carpeta.glob("ejecucion_*.log"))
+    assert logs
+
+    texto = "".join(log.read_text(encoding="utf-8") for log in logs)
+    assert "procesando 2" in texto
+    assert "procesando 10" in texto
+
+    def procesar_con_error(id_suscriptor, mes):
+        print("antes del error")
+        raise ValueError("boom")
+
+    try:
+        ciclo.procesar_suscriptor("40", procesar_con_error, guardar_falso)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("El error debía propagarse")
+
+    logs = list(carpeta.glob("ejecucion_*.log"))
+    texto = "".join(log.read_text(encoding="utf-8") for log in logs)
+    assert "antes del error" in texto
+    assert "ValueError: boom" in texto
+
 print("Verificación de Fase 2 OK")
 print("Verificación de Fase 4 OK")
 print("Verificación de Fase 5 OK")
+print("Verificación de Fase 6 OK")
