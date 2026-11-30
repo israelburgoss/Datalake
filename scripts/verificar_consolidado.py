@@ -80,7 +80,8 @@ with tempfile.TemporaryDirectory() as temporal:
     esperado = celdas_no_vacias(marzo) + celdas_no_vacias(febrero)
 
     salida = consolidar_excels.consolidar_suscriptor(carpeta)
-    assert salida == carpeta / "Consolidado_Suscriptor 40.xlsx"
+    assert salida == carpeta.parent / "Consolidado_Suscriptor 40.xlsx"
+    assert not (carpeta / "Consolidado_Suscriptor 40.xlsx").exists()
 
     libro = load_workbook(salida, data_only=False)
     assert libro.sheetnames == ["Febrero", "Marzo"]
