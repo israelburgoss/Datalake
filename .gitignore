@@ -7,8 +7,9 @@
 __pycache__/
 *.py[cod]
 
-# Estado de la ejecución nocturna
+# Estado y logs de la ejecución nocturna
 estado/
+logs/
 
 # Configuración local del IDE
 .idea/
