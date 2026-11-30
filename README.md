@@ -402,12 +402,12 @@ Ese script valida la cola, el estado, el recorrido de meses, las rutas, los logs
 
 ## 12. Consolidado por suscriptor
 
-`scripts/consolidar_excels.py` recorre las carpetas `Suscriptor {id}` de `RUTA_SALIDA` y genera `Consolidado_Suscriptor {id}.xlsx` dentro de cada una.
+`scripts/consolidar_excels.py` recorre las carpetas `Suscriptor {id}` de `RUTA_SALIDA` y genera `Consolidado_Suscriptor {id}.xlsx` en la raíz de `RUTA_SALIDA`.
 
 - Solo lee `reporte_suscriptor*_2026.xlsx`; ignora los Excel sueltos de la raíz y los propios `Consolidado_*`.
 - Copia cada hoja mensual tal cual: valores, fechas, estilos, celdas combinadas, anchos y alturas.
 - Ordena las hojas de febrero a octubre. Si un suscriptor no tiene algún mes, conserva solo los que existen.
-- No modifica ni borra los Excel originales. Al repetirlo, sobrescribe el consolidado.
+- No modifica ni borra los Excel originales. Los consolidados quedan fuera de las carpetas de suscriptor. Al repetirlo, sobrescribe el consolidado.
 
 Ejecutar:
 
