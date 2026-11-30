@@ -279,6 +279,8 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 | `scripts/ejecutar_datalake_nocturno.ps1` | Script que ejecuta `main.py --modo-nocturno` y escribe el log global. |
 | `scripts/instalar_tarea_nocturna.ps1` | Crea o actualiza la tarea `Datalake-Nocturna`. |
 | `scripts/verificar_nocturno.py` | Verificaciones con `assert`, sin credenciales. |
+| `scripts/consolidar_excels.py` | Une los Excel mensuales de cada suscriptor en un solo archivo. |
+| `scripts/verificar_consolidado.py` | Verifica que el consolidado conserva celdas, estilos y hojas. |
 | `requirements.txt` | Dependencias declaradas (incompletas, ver sección 2). |
 | `Base de datos de Seedbilling.md` | Referencia manual local, ignorada por Git; sus IDs están copiados en `src/suscriptores.py`. |
 
@@ -304,6 +306,7 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 | Cambiar meses, intervalo o fin de ventana | `src/ciclo.py` (`MESES`, `ejecutar_nocturno`). |
 | Cambiar el horario de la tarea | `scripts/instalar_tarea_nocturna.ps1`. |
 | Cambiar el log global | `scripts/ejecutar_datalake_nocturno.ps1`. |
+| Cambiar el consolidado por suscriptor | `scripts/consolidar_excels.py`. |
 
 ---
 
@@ -320,9 +323,9 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 
 ## 11. Ejecución nocturna programada
 
-El Programador de tareas de Windows ejecuta `Datalake-Nocturna` todos los días a las 00:00, solo con la sesión iniciada del usuario actual. La tarea no guarda contraseña y evita iniciar una segunda instancia si la anterior sigue corriendo.
+El Programador de tareas de Windows conserva `Datalake-Nocturna`, diaria a las 00:00, pero está **deshabilitada desde el 30/11/2026**. La configuración no se borró por si hace falta reactivarla; mientras esté deshabilitada no dispara ninguna corrida. La tarea no guarda contraseña y evita iniciar una segunda instancia si la anterior sigue corriendo.
 
-La tarea lanza `scripts/ejecutar_datalake_nocturno.ps1`. Ese script entra a la raíz del proyecto, usa `.venv\Scripts\python.exe`, corre `python main.py --modo-nocturno` y anexa la salida a `logs/nocturno_yyyyMMdd.log`.
+Cuando está habilitada, la tarea lanza `scripts/ejecutar_datalake_nocturno.ps1`. Ese script entra a la raíz del proyecto, usa `.venv\Scripts\python.exe`, corre `python main.py --modo-nocturno` y anexa la salida a `logs/nocturno_yyyyMMdd.log`.
 
 ### 11.1 Cola y estado
 
@@ -394,3 +397,26 @@ Unregister-ScheduledTask -TaskName "Datalake-Nocturna" -Confirm:$false
 ```
 
 Ese script valida la cola, el estado, el recorrido de meses, las rutas, los logs por suscriptor, la reanudación, el corte de las 03:00 y el contenido de los `.ps1`. No hace consultas a SQL ni a Azure.
+
+---
+
+## 12. Consolidado por suscriptor
+
+`scripts/consolidar_excels.py` recorre las carpetas `Suscriptor {id}` de `RUTA_SALIDA` y genera `Consolidado_Suscriptor {id}.xlsx` dentro de cada una.
+
+- Solo lee `reporte_suscriptor*_2026.xlsx`; ignora los Excel sueltos de la raíz y los propios `Consolidado_*`.
+- Copia cada hoja mensual tal cual: valores, fechas, estilos, celdas combinadas, anchos y alturas.
+- Ordena las hojas de febrero a octubre. Si un suscriptor no tiene algún mes, conserva solo los que existen.
+- No modifica ni borra los Excel originales. Al repetirlo, sobrescribe el consolidado.
+
+Ejecutar:
+
+```powershell
+.venv\Scripts\python.exe scripts/consolidar_excels.py
+```
+
+Verificar:
+
+```powershell
+.venv\Scripts\python.exe scripts/verificar_consolidado.py
+```
