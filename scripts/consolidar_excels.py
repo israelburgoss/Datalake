@@ -79,7 +79,7 @@ def consolidar_suscriptor(carpeta: Path) -> Path:
         destino = consolidado.create_sheet(title=titulo[:31])
         _copiar_hoja(hoja, destino)
 
-    salida = carpeta / f"Consolidado_Suscriptor {id_suscriptor}.xlsx"
+    salida = carpeta.parent / f"Consolidado_Suscriptor {id_suscriptor}.xlsx"
     consolidado.save(salida)
 
     for _, _, libro, _ in hojas:
