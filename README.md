@@ -39,7 +39,7 @@ pip install requests openpyxl
 
 `requests` y `openpyxl` son necesarios pero no están declarados en `requirements.txt`. Los paquetes `azure-*` sí están declarados, aunque el código actual no los importa.
 
-No hay pipeline de CI. Las verificaciones lógicas están en `scripts/verificar_nocturno.py` y se ejecutan así:
+No hay pipeline de CI. Las verificaciones lógicas están en `scripts/verificar_*.py`; por ejemplo:
 
 ```powershell
 .venv\Scripts\python.exe scripts/verificar_nocturno.py
@@ -222,7 +222,17 @@ Detalles operativos:
 - Timeout por petición: 30 segundos.
 - `_cache_carpetas` guarda en memoria los nombres ya listados por prefijo. La caché vive solo mientras corre el proceso.
 
-Si el archivo está físicamente en otra fecha distinta a la que indica la clave, el programa dirá `NO FOUND`.
+Si el archivo está físicamente en otra fecha distinta a la que indica la clave, el programa dirá `NOT FOUND`.
+
+#### Carpeta firmada
+
+Cada tipo de comprobante tiene una carpeta hermana terminada en `_FIRMADO`:
+
+```text
+{id_suscriptor}/{ruc}/{anio}/{mes}/{dia}/{tipo}_FIRMADO/
+```
+
+La búsqueda es un respaldo: primero se consulta la carpeta normal y, solo si la clave no aparece ahí, se consulta `{tipo}_FIRMADO`. El prefijo firmado usa el mismo `tipo` de la clave, no se deduce del nombre del archivo.
 
 ---
 
@@ -230,8 +240,9 @@ Si el archivo está físicamente en otra fecha distinta a la que indica la clave
 
 | Estado | Significado |
 | --- | --- |
-| `OK` | La clave tiene 49 dígitos y aparece en el listado del Data Lake. |
-| `NO FOUND` | La clave es válida, pero no aparece bajo la ruta calculada. |
+| `OK` | La clave tiene 49 dígitos y aparece en la carpeta normal del Data Lake. |
+| `OK-FIRMADO` | La clave no aparece en la carpeta normal, pero sí en `{tipo}_FIRMADO`. |
+| `NOT FOUND` | La clave es válida, pero no aparece ni en la carpeta normal ni en la firmada. |
 | `INVALIDA` | La clave no tiene 49 dígitos. No se consulta el Data Lake; el RUC se muestra como `-`. |
 | Sin claves pendientes | La consulta SQL no devolvió filas para ese día. Se imprime el mensaje `Sin claves pendientes`. |
 
@@ -281,6 +292,8 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 | `scripts/verificar_nocturno.py` | Verificaciones con `assert`, sin credenciales. |
 | `scripts/consolidar_excels.py` | Une los Excel mensuales de cada suscriptor en un solo archivo. |
 | `scripts/verificar_consolidado.py` | Verifica que el consolidado conserva celdas, estilos y hojas. |
+| `scripts/claves_manuales.py` | Clasifica un lote de claves de un suscriptor contra el Data Lake y genera un Excel. |
+| `scripts/verificar_claves_manuales.py` | Verifica la lectura del lote, los estados y el Excel generado. |
 | `requirements.txt` | Dependencias declaradas (incompletas, ver sección 2). |
 | `Base de datos de Seedbilling.md` | Referencia manual local, ignorada por Git; sus IDs están copiados en `src/suscriptores.py`. |
 
@@ -297,7 +310,7 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 | Cambiar los días muestreados | `src/fechas.py` (`dias_a_consultar`). |
 | Cambiar filtros o límite de la consulta | `src/base_datos.py` (`CONSULTA_PENDIENTES`). |
 | Cambiar validación o campos de la clave | `src/clave_acceso.py`. |
-| Cambiar la ruta dentro del Data Lake | `src/data_lake.py` (`ruta_carpeta`). |
+| Cambiar la ruta dentro del Data Lake | `src/data_lake.py` (`ruta_carpeta`, `ruta_carpeta_firmado`). |
 | Cambiar reintentos, timeout o caché | `src/data_lake.py` (`_descargar_listado`, `listar_nombres`). |
 | Cambiar columnas o nombre del Excel | `src/exportar_excel.py`. |
 | Cambiar texto de consola | `src/reporte.py` y `main.py`. |
@@ -307,6 +320,7 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 | Cambiar el horario de la tarea | `scripts/instalar_tarea_nocturna.ps1`. |
 | Cambiar el log global | `scripts/ejecutar_datalake_nocturno.ps1`. |
 | Cambiar el consolidado por suscriptor | `scripts/consolidar_excels.py`. |
+| Cambiar la clasificación de un lote manual | `scripts/claves_manuales.py`. |
 
 ---
 
@@ -419,4 +433,37 @@ Verificar:
 
 ```powershell
 .venv\Scripts\python.exe scripts/verificar_consolidado.py
+```
+
+---
+
+## 13. Claves manuales por suscriptor
+
+`scripts/claves_manuales.py` clasifica un lote de claves de un solo suscriptor sin consultar SQL Server. Solo usa la clave y el Data Lake.
+
+Uso:
+
+```powershell
+.venv\Scripts\python.exe scripts/claves_manuales.py --id-suscriptor 40 --archivo claves.txt
+```
+
+- `--id-suscriptor` es obligatorio y debe ser numérico.
+- `--archivo` es un `.txt` en UTF-8 con una clave por línea.
+- Las líneas vacías o con solo espacios se ignoran.
+- Las claves se procesan tal cual vienen: no se deduplican y se conserva el orden del archivo.
+- `FECHA` sale de los primeros 8 dígitos de la clave, no de la fecha de ejecución. Si la clave trae una fecha imposible, la celda queda vacía.
+- Cada clave se clasifica con los mismos estados de la sección 6: `OK`, `OK-FIRMADO`, `NOT FOUND` o `INVALIDA`.
+
+Salida:
+
+```text
+RUTA_SALIDA/Suscriptor {id}/reporte_claves_manuales_YYYYMMDD_HHMMSS.xlsx
+```
+
+El libro tiene una hoja `Claves` con los mismos encabezados del reporte mensual (`FECHA`, `CLAVE DE ACCESO`, `RUC`, `ID_SUSCRIPTOR`, `ESTADO EN EL DATALAKE`) y una fila por clave. No modifica los reportes mensuales ni el consolidado. Si se ejecuta dos veces en el mismo segundo, sobrescribe el archivo anterior.
+
+Verificar:
+
+```powershell
+.venv\Scripts\python.exe scripts/verificar_claves_manuales.py
 ```
