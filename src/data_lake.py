@@ -16,6 +16,11 @@ def ruta_carpeta(id_suscriptor: str, datos: dict) -> str:
         f"{id_suscriptor}/{datos['ruc']}/{datos['anio']}/{datos['mes']}/{datos['dia']}/{datos['tipo']}"
     )
 
+def ruta_carpeta_firmado(id_suscriptor: str, datos: dict) -> str:
+    return (
+        f"{id_suscriptor}/{datos['ruc']}/{datos['anio']}/{datos['mes']}/{datos['dia']}/{datos['tipo']}_FIRMADO"
+    )
+
 
 def _descargar_listado(url: str, intentos: int = 4) -> str:
     for intento in range(1, intentos + 1):
@@ -48,4 +53,9 @@ def listar_nombres(prefijo: str) -> list[str]:
 def existe_comprobante(id_suscriptor: str, clave: str) -> bool:
     datos = desglosar(clave)
     prefijo = ruta_carpeta(id_suscriptor, datos) + "/"
+    return any(clave in nombre for nombre in listar_nombres(prefijo))
+
+def existe_comprobante_firmado(id_suscriptor: str, clave: str) -> bool:
+    datos = desglosar(clave)
+    prefijo = ruta_carpeta_firmado(id_suscriptor, datos) + "/"
     return any(clave in nombre for nombre in listar_nombres(prefijo))
