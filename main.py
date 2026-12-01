@@ -5,7 +5,7 @@ from src.base_datos import obtener_claves_pendientes
 from src.ciclo import ejecutar_nocturno, procesar_suscriptor
 from src.clave_acceso import desglosar, es_valida
 from src.config import ANIO_PROCESO, SQL_DATABASE
-from src.data_lake import existe_comprobante
+from src.data_lake import existe_comprobante, existe_comprobante_firmado
 from src.entrada import pedir_id_suscriptor, pedir_mes
 from src.exportar_excel import guardar_reporte
 from src.fechas import dias_a_consultar, rango_de_dia
@@ -38,7 +38,12 @@ def procesar_suscriptor_mes(id_suscriptor: str, mes: int) -> list[dict]:
                 estado = "INVALIDA"
             else:
                 ruc = desglosar(clave)["ruc"]
-                estado = "OK" if existe_comprobante(id_suscriptor, clave) else "NO FOUND"
+                if existe_comprobante(id_suscriptor, clave):
+                    estado = "OK"
+                elif existe_comprobante_firmado(id_suscriptor, clave):
+                    estado = "OK-FIRMADO"
+                else:
+                    estado = "NOT FOUND"
 
             mostrar_resultado(clave, ruc, id_suscriptor, estado)
             resultados.append({
