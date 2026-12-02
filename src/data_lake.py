@@ -52,10 +52,10 @@ def listar_nombres(prefijo: str) -> list[str]:
 
 def existe_comprobante(id_suscriptor: str, clave: str) -> bool:
     datos = desglosar(clave)
-    prefijo = ruta_carpeta(id_suscriptor, datos) + "/"
+    prefijo = ruta_carpeta(id_suscriptor, datos) + "/" + clave
     return any(clave in nombre for nombre in listar_nombres(prefijo))
 
 def existe_comprobante_firmado(id_suscriptor: str, clave: str) -> bool:
     datos = desglosar(clave)
-    prefijo = ruta_carpeta_firmado(id_suscriptor, datos) + "/"
+    prefijo = ruta_carpeta_firmado(id_suscriptor, datos) + "/" + clave
     return any(clave in nombre for nombre in listar_nombres(prefijo))
