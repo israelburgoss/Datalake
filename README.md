@@ -292,8 +292,8 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 | `scripts/verificar_nocturno.py` | Verificaciones con `assert`, sin credenciales. |
 | `scripts/consolidar_excels.py` | Une los Excel mensuales de cada suscriptor en un solo archivo. |
 | `scripts/verificar_consolidado.py` | Verifica que el consolidado conserva celdas, estilos y hojas. |
-| `scripts/claves_manuales.py` | Clasifica un lote de claves de un suscriptor contra el Data Lake y genera un Excel. |
-| `scripts/verificar_claves_manuales.py` | Verifica la lectura del lote, los estados y el Excel generado. |
+| `scripts/claves_manuales.py` | Verifica un lote de claves desde `.txt` o `.xlsx` y genera un Excel por suscriptor. |
+| `scripts/verificar_claves_manuales.py` | Verifica la cola, los formatos de entrada y los reportes por suscriptor. |
 | `requirements.txt` | Dependencias declaradas (incompletas, ver sección 2). |
 | `Base de datos de Seedbilling.md` | Referencia manual local, ignorada por Git; sus IDs están copiados en `src/suscriptores.py`. |
 
@@ -437,32 +437,65 @@ Verificar:
 
 ---
 
-## 13. Claves manuales por suscriptor
+## 13. Lote de claves manuales
 
-`scripts/claves_manuales.py` clasifica un lote de claves de un solo suscriptor sin consultar SQL Server. Solo usa la clave y el Data Lake.
+`scripts/claves_manuales.py` verifica un lote de claves de uno o varios suscriptores sin consultar SQL Server. Construye una cola en memoria con pares `(id_suscriptor, clave)`, consulta el Data Lake y genera un Excel por suscriptor.
 
-Uso:
+### 13.1 Entrada `.txt`
+
+Una clave por línea, con el ID en la misma línea separado por tabulación o espacios:
+
+```text
+5	0112202601179141513200120940500003001944126153313
+33	0112202601179001356100120225010002465793637504618
+```
+
+Si todas las claves pertenecen al mismo suscriptor, se puede dejar solo la clave y pasar el ID por argumento:
 
 ```powershell
 .venv\Scripts\python.exe scripts/claves_manuales.py --id-suscriptor 40 --archivo claves.txt
 ```
 
-- `--id-suscriptor` es obligatorio y debe ser numérico.
-- `--archivo` es un `.txt` en UTF-8 con una clave por línea.
-- Las líneas vacías o con solo espacios se ignoran.
-- Las claves se procesan tal cual vienen: no se deduplican y se conserva el orden del archivo.
-- `FECHA` sale de los primeros 8 dígitos de la clave, no de la fecha de ejecución. Si la clave trae una fecha imposible, la celda queda vacía.
-- Cada clave se clasifica con los mismos estados de la sección 6: `OK`, `OK-FIRMADO`, `NOT FOUND` o `INVALIDA`.
+- Debe ser UTF-8 **sin BOM**; con BOM la primera clave resulta `INVALIDA`.
+- Las líneas vacías se ignoran.
+- Una línea con más de dos columnas o un ID no numérico detiene el proceso con el número de línea.
 
-Salida:
+### 13.2 Entrada `.xlsx`
+
+Se leen **todas las hojas** del libro. En cada hoja:
+
+- Se buscan las columnas por cabecera: `ID_SUSCRIPTOR` y `CLAVE DE ACCESO` (también acepta `ID`, `CLAVE` y `CLAVE ACCESO`), sin distinguir mayúsculas.
+- La cabecera puede estar en cualquiera de las primeras 5 filas; las filas anteriores se ignoran.
+- Si no se encuentra cabecera, se usan las columnas A (ID) y B (clave) y todas las filas son datos.
+- Así sirve tanto una lista propia de dos columnas como un `reporte_suscriptor*.xlsx` o un `Suscriptor {id}.xlsx` del proyecto, donde el ID está en la columna D.
+
+La clave debe estar guardada como **texto**. Si Excel la guarda como número, pierde dígitos y el resultado será `INVALIDA`.
+
+### 13.3 Cola y salida
+
+```text
+Cola: 68 claves, 10 suscriptores
+[1/68] CLAVE: ... | RUC: ... | ID SUSCRIPTOR: 5 | OK
+...
+Resumen: OK 40 | OK-FIRMADO 10 | NOT FOUND 17 | INVALIDA 1
+```
+
+- Las claves se procesan en el orden del archivo y no se deduplican.
+- Se agrupan por suscriptor y cada grupo se guarda en:
 
 ```text
 RUTA_SALIDA/Suscriptor {id}/reporte_claves_manuales_YYYYMMDD_HHMMSS.xlsx
 ```
 
-El libro tiene una hoja `Claves` con los mismos encabezados del reporte mensual (`FECHA`, `CLAVE DE ACCESO`, `RUC`, `ID_SUSCRIPTOR`, `ESTADO EN EL DATALAKE`) y una fila por clave. No modifica los reportes mensuales ni el consolidado. Si se ejecuta dos veces en el mismo segundo, sobrescribe el archivo anterior.
+- Todos los archivos de una ejecución comparten el mismo timestamp.
+- Cada libro tiene una hoja `Claves` con los encabezados del reporte mensual (`FECHA`, `CLAVE DE ACCESO`, `RUC`, `ID_SUSCRIPTOR`, `ESTADO EN EL DATALAKE`).
+- `FECHA` sale de los primeros 8 dígitos de la clave; si la fecha es imposible, la celda queda vacía.
+- Estados: los mismos de la sección 6 (`OK`, `OK-FIRMADO`, `NOT FOUND`, `INVALIDA`).
+- No modifica los reportes mensuales ni el consolidado.
+- Si no hay claves, el programa termina sin generar archivos.
+- Los `.txt` y `.xlsx` de entrada se ignoran en Git por `.gitignore`.
 
-Verificar:
+### 13.4 Verificación
 
 ```powershell
 .venv\Scripts\python.exe scripts/verificar_claves_manuales.py
