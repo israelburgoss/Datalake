@@ -207,20 +207,22 @@ Esquema: `DDMMAAAA` + `TT` + `RRRRRRRRRRRRR` + ... hasta 49 dígitos.
 {id_suscriptor}/{ruc}/{anio}/{mes}/{dia}/{tipo}/
 ```
 
-Luego llama a la API REST de Azure Data Lake:
+Luego llama a la API REST de Azure Data Lake pidiendo **solo el archivo de esa clave**, usando la clave como prefijo:
 
 ```text
-GET {DL_ACCOUNT_URL}/{DL_FILESYSTEM}?restype=container&comp=list&prefix=<ruta>&<DL_SAS_TOKEN>
+GET {DL_ACCOUNT_URL}/{DL_FILESYSTEM}?restype=container&comp=list&prefix=<carpeta>/<clave>&<DL_SAS_TOKEN>
 ```
 
 La respuesta XML se recorre buscando todos los nodos `<Name>`. La clave se considera encontrada si **aparece como substring** en cualquiera de esos nombres, no si el nombre es exactamente igual.
+
+Se consulta por prefijo de clave y no por la carpeta completa a propósito: una sola carpeta de día y tipo puede tener decenas de miles de archivos, y la API entrega como máximo 5.000 nombres por página. Listar la carpeta sin seguir `NextMarker` dejaba invisibles los archivos fuera de la primera página y producía falsos `NOT FOUND`. Con el prefijo de la clave la respuesta trae 0 o 1 nombre y no hay paginación que perder.
 
 Detalles operativos:
 
 - Hay una sesión de `requests` reutilizable.
 - Reintentos: 4 intentos, con esperas de 2, 4 y 6 segundos entre fallos.
 - Timeout por petición: 30 segundos.
-- `_cache_carpetas` guarda en memoria los nombres ya listados por prefijo. La caché vive solo mientras corre el proceso.
+- `_cache_carpetas` guarda en memoria los nombres ya consultados por prefijo. La caché vive solo mientras corre el proceso.
 
 Si el archivo está físicamente en otra fecha distinta a la que indica la clave, el programa dirá `NOT FOUND`.
 
