@@ -1,0 +1,26 @@
+from fastapi import Request
+
+from api.servicios.trabajos import MotorTrabajos
+from src.config import (
+    WEB_ESTADO_DIR,
+    WEB_MAX_LIGEROS,
+    WEB_MAX_PESADOS,
+    WEB_TTL_HORAS,
+)
+
+
+def crear_motor() -> MotorTrabajos:
+    return MotorTrabajos(
+        WEB_ESTADO_DIR,
+        max_ligeros=WEB_MAX_LIGEROS,
+        max_pesados=WEB_MAX_PESADOS,
+        ttl_horas=WEB_TTL_HORAS,
+    )
+
+
+def obtener_motor(request: Request) -> MotorTrabajos:
+    motor = getattr(request.app.state, "motor", None)
+    if motor is None:
+        motor = crear_motor()
+        request.app.state.motor = motor
+    return motor

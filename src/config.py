@@ -1,4 +1,6 @@
 import os
+from pathlib import Path
+
 from dotenv import load_dotenv
 import pyodbc
 
@@ -15,6 +17,15 @@ RUTA_SALIDA = os.getenv("RUTA_SALIDA")
 
 WEB_HOST = os.getenv("WEB_HOST", "127.0.0.1")
 WEB_PORT = int(os.getenv("WEB_PORT", "8000"))
+WEB_ESTADO_DIR = Path(
+    os.getenv(
+        "WEB_ESTADO_DIR",
+        str(Path(__file__).resolve().parent.parent / "estado" / "web" / "trabajos"),
+    )
+)
+WEB_MAX_LIGEROS = int(os.getenv("WEB_MAX_LIGEROS", "2"))
+WEB_MAX_PESADOS = int(os.getenv("WEB_MAX_PESADOS", "1"))
+WEB_TTL_HORAS = float(os.getenv("WEB_TTL_HORAS", "24"))
 
 ANIO_PROCESO = 2026
 
