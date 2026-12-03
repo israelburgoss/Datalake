@@ -34,10 +34,9 @@ El resultado se muestra en pantalla y se guarda en un reporte `.xlsx`.
 
 ```powershell
 pip install -r requirements.txt
-pip install requests openpyxl
 ```
 
-`requests` y `openpyxl` son necesarios pero no están declarados en `requirements.txt`. Los paquetes `azure-*` sí están declarados, aunque el código actual no los importa.
+`requirements.txt` declara `requests`, `openpyxl`, `fastapi`, `uvicorn`, `python-multipart` y `httpx`, además de los paquetes `azure-*` que el código actual no importa.
 
 No hay pipeline de CI. Las verificaciones lógicas están en `scripts/verificar_*.py`; por ejemplo:
 
@@ -61,6 +60,8 @@ El código carga `.env` con `python-dotenv` usando `load_dotenv(override=True)`:
 | `DL_FILESYSTEM` | Contenedor ("filesystem") donde están los comprobantes. |
 | `DL_SAS_TOKEN` | Query string del SAS. Se concatena tal cual al final de la URL; no debe empezar con `?`. |
 | `RUTA_SALIDA` | Carpeta local donde se guardan los Excel. Se crea si no existe. |
+| `WEB_HOST` | Interfaz donde escucha la API. Por defecto `127.0.0.1`. En el servidor Ubuntu, la IP de la VPN. |
+| `WEB_PORT` | Puerto de la API. Por defecto `8000`. |
 
 El año se fija en código, en `src/config.py`:
 
@@ -289,14 +290,19 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 | `src/suscriptores.py` | Los 89 IDs de la cola nocturna, del 40 al 146. |
 | `src/estado.py` | Lectura y escritura de `estado/finalizadas.json`. |
 | `src/ciclo.py` | Recorrido de meses, log por suscriptor y bucle nocturno. |
+| `src/claves_manuales.py` | Lectura, clasificación y exportación de lotes manuales (dominio compartido). |
+| `src/analisis.py` | Clasificación y análisis por suscriptor/mes (dominio compartido). |
+| `api/main.py` | Aplicación FastAPI (salud, CORS de desarrollo y futuras rutas). |
+| `api/rutas/salud.py` | `GET /api/salud`. |
 | `scripts/ejecutar_datalake_nocturno.ps1` | Script que ejecuta `main.py --modo-nocturno` y escribe el log global. |
 | `scripts/instalar_tarea_nocturna.ps1` | Crea o actualiza la tarea `Datalake-Nocturna`. |
 | `scripts/verificar_nocturno.py` | Verificaciones con `assert`, sin credenciales. |
+| `scripts/verificar_api.py` | Verifica que la API responde y publica su OpenAPI. |
 | `scripts/consolidar_excels.py` | Une los Excel mensuales de cada suscriptor en un solo archivo. |
 | `scripts/verificar_consolidado.py` | Verifica que el consolidado conserva celdas, estilos y hojas. |
-| `scripts/claves_manuales.py` | Verifica un lote de claves desde `.txt` o `.xlsx` y genera un Excel por suscriptor. |
+| `scripts/claves_manuales.py` | CLI que verifica un lote desde `.txt` o `.xlsx` y genera un Excel por suscriptor. |
 | `scripts/verificar_claves_manuales.py` | Verifica la cola, los formatos de entrada y los reportes por suscriptor. |
-| `requirements.txt` | Dependencias declaradas (incompletas, ver sección 2). |
+| `requirements.txt` | Dependencias de CLI y API. |
 | `Base de datos de Seedbilling.md` | Referencia manual local, ignorada por Git; sus IDs están copiados en `src/suscriptores.py`. |
 
 `src/reporte.py` también contiene `mostrar_claves()`, que no se usa en el flujo actual.
@@ -322,7 +328,9 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 | Cambiar el horario de la tarea | `scripts/instalar_tarea_nocturna.ps1`. |
 | Cambiar el log global | `scripts/ejecutar_datalake_nocturno.ps1`. |
 | Cambiar el consolidado por suscriptor | `scripts/consolidar_excels.py`. |
-| Cambiar la clasificación de un lote manual | `scripts/claves_manuales.py`. |
+| Cambiar la clasificación de un lote manual | `src/claves_manuales.py` (`clasificar`). |
+| Cambiar el análisis por suscriptor/mes | `src/analisis.py`. |
+| Agregar una ruta a la API | `api/rutas/` y `api/main.py`. |
 
 ---
 
@@ -502,3 +510,21 @@ RUTA_SALIDA/Suscriptor {id}/reporte_claves_manuales_YYYYMMDD_HHMMSS.xlsx
 ```powershell
 .venv\Scripts\python.exe scripts/verificar_claves_manuales.py
 ```
+
+---
+
+## 14. API web (esqueleto)
+
+`api/main.py` publica hoy solo `GET /api/salud`. Los modos de análisis y el frontend Angular se agregan en fases posteriores.
+
+```powershell
+.venv\Scripts\python.exe -m uvicorn api.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+- `GET /api/salud` responde `{"estado": "ok", "servicio": "datalake-api"}`.
+- `GET /docs` abre la documentación interactiva de FastAPI.
+- CORS habilitado solo para `http://localhost:4200` (desarrollo con `ng serve`).
+- En el servidor Ubuntu, `WEB_HOST` y `WEB_PORT` definen la interfaz y el puerto.
+- Verificación: `.venv\Scripts\python.exe scripts/verificar_api.py`.
+
+El CLI y la API comparten `src/claves_manuales.py` y `src/analisis.py`; no duplican lógica de negocio.
