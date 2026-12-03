@@ -4,13 +4,8 @@ from __future__ import annotations
 
 from src.claves_manuales import clasificar, leer_cola, procesar_cola, resumir
 
+from api.servicios.formato import enmascarar
 from api.servicios.trabajos import ContextoTrabajo
-
-
-def _enmascarar(clave: str) -> str:
-    if len(clave) <= 12:
-        return clave
-    return f"{clave[:8]}...{clave[-4:]}"
 
 
 def ejecutar(ctx: ContextoTrabajo, parametros: dict) -> dict:
@@ -28,7 +23,7 @@ def ejecutar(ctx: ContextoTrabajo, parametros: dict) -> dict:
     def al_clasificar(numero: int, total: int, r: dict) -> None:
         ctx.log(
             f"[{numero}/{total}] Suscriptor {r['id']} | "
-            f"{_enmascarar(r['clave'])} | {r['estado']}"
+            f"{enmascarar(r['clave'])} | {r['estado']}"
         )
         ctx.progreso(numero, total, "claves")
 
