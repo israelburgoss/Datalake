@@ -304,10 +304,12 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 | `api/servicios/trabajos.py` | Motor en disco: colas ligera/pesada, estados, log, cancelación y TTL. |
 | `api/servicios/analisis_archivo.py` | Worker del modo archivo: clasifica y genera un Excel por suscriptor. |
 | `api/servicios/analisis_suscriptor.py` | Worker del modo suscriptor: valida meses y genera un Excel por mes. |
+| `api/servicios/analisis_completo.py` | Worker del modo completo: recorre todos los suscriptores y reanuda tras un reinicio. |
 | `api/servicios/formato.py` | Enmascarado de claves para el log. |
 | `scripts/verificar_trabajos.py` | Verifica el motor, las colas, la cancelación, la API y la descarga. |
 | `scripts/verificar_archivo.py` | Verifica el modo archivo con `.txt`, `.xlsx`, límites y API. |
 | `scripts/verificar_suscriptor.py` | Verifica el modo suscriptor: meses, rango, cancelación y API. |
+| `scripts/verificar_completo.py` | Verifica el modo completo, la cola pesada y la reanudación. |
 | `scripts/ejecutar_datalake_nocturno.ps1` | Script que ejecuta `main.py --modo-nocturno` y escribe el log global. |
 | `scripts/instalar_tarea_nocturna.ps1` | Crea o actualiza la tarea `Datalake-Nocturna`. |
 | `scripts/verificar_nocturno.py` | Verificaciones con `assert`, sin credenciales. |
@@ -529,7 +531,7 @@ RUTA_SALIDA/Suscriptor {id}/reporte_claves_manuales_YYYYMMDD_HHMMSS.xlsx
 
 ## 14. API web
 
-La API usa FastAPI y comparte el dominio con el CLI (`src/claves_manuales.py`, `src/analisis.py`). Hoy están registrados los modos **archivo** y **suscriptor**; el modo **completo** llega en la siguiente fase.
+La API usa FastAPI y comparte el dominio con el CLI (`src/claves_manuales.py`, `src/analisis.py`). Están registrados los tres modos: **archivo**, **suscriptor** y **completo**.
 
 ```powershell
 .venv\Scripts\python.exe -m uvicorn api.main:app --reload --host 127.0.0.1 --port 8000
@@ -554,7 +556,7 @@ salida/        # Excel generados
 - Cola ligera: hasta `WEB_MAX_LIGEROS` trabajos de archivo/suscriptor a la vez.
 - Cola pesada: hasta `WEB_MAX_PESADOS` análisis completos a la vez (por defecto uno).
 - La cancelación es cooperativa: el worker la revisa entre unidades de trabajo.
-- Al reiniciar, los trabajos que quedaron `pendiente` o `ejecutando` se marcan como `fallido` con el motivo.
+- Al iniciar la API se recuperan los trabajos interrumpidos: los reanudables (el completo) se reencolan con una línea `Reanudado tras reinicio del servidor`; el resto se marca `fallido`.
 - Los trabajos terminales se borran al superar `WEB_TTL_HORAS`.
 - Los IDs son UUID hexadecimales de 32 caracteres; cualquier otro valor responde `404`.
 
@@ -565,6 +567,7 @@ GET  /api/salud
 POST /api/trabajos                     {tipo, parametros}
 POST /api/trabajos/archivo             multipart: archivo (.txt/.xlsx) e id_suscriptor opcional
 POST /api/trabajos/suscriptor          {id_suscriptor, anio, mes_desde, mes_hasta}
+POST /api/trabajos/completo            {anio}
 GET  /api/trabajos/opciones            años y meses analizables
 GET  /api/trabajos?limite=20
 GET  /api/trabajos/{id}
@@ -622,3 +625,26 @@ El worker reutiliza `src.analisis.procesar_suscriptor_mes` y los días muestread
 - Log con la clave enmascarada.
 - La descarga es `.xlsx` si el rango tiene un mes y `.zip` si tiene varios.
 - La cancelación corta entre días y entre meses; los meses ya guardados se conservan y el mes en curso no se guarda.
+
+### 14.5 Modo completo
+
+`POST /api/trabajos/completo` recibe solo el año; si falta, usa el actual:
+
+```json
+{"anio": 2026}
+```
+
+Procesa **todos los suscriptores** de `src/suscriptores.py` por **todos los meses disponibles** de ese año, con la misma regla de la sección 14.4. Va a la cola pesada, así que nunca corre junto con otro completo.
+
+- Genera un libro por suscriptor: `salida/Suscriptor {id}.xlsx`, con una hoja por mes. Es el mismo resultado que `scripts/consolidar_excels.py`, pero directo.
+- Log por suscriptor y resumen de cada mes; no escribe una línea por clave.
+- Progreso en unidades `suscriptores`.
+- Guarda el avance en `progreso.json` dentro de la carpeta del trabajo (suscriptores terminados, total y resumen) y lo escribe de forma atómica.
+
+Reanudación:
+
+- Al reiniciar la API, un completo que quedó `pendiente` o `ejecutando` se reencola solo.
+- El worker salta los suscriptores que ya están en `progreso.json` y continúa con el siguiente.
+- Un suscriptor se considera terminado solo cuando su libro quedó guardado y anotado en `progreso.json`; si se corta a mitad, se reprocesa completo.
+- La cancelación conserva los suscriptores ya guardados.
+- La descarga contiene los libros en un `.zip` (son varios).
