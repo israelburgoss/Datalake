@@ -11,6 +11,11 @@ __pycache__/
 estado/
 logs/
 
+# Frontend Angular
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+
 # Lotes de claves de acceso (contienen datos reales)
 claves*.txt
 claves*.xlsx
