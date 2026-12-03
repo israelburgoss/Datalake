@@ -291,7 +291,7 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 | `src/data_lake.py` | Construcción de la ruta, listado REST, reintentos, caché y búsqueda. |
 | `src/reporte.py` | Impresión de encabezados y resultados en consola. |
 | `src/exportar_excel.py` | Construcción y guardado del `.xlsx`. |
-| `src/suscriptores.py` | Los 89 IDs de la cola nocturna, del 40 al 146. |
+| `src/suscriptores.py` | Los 118 suscriptores activos, del 5 al 146. |
 | `src/estado.py` | Lectura y escritura de `estado/finalizadas.json`. |
 | `src/ciclo.py` | Recorrido de meses, log por suscriptor y bucle nocturno. |
 | `src/claves_manuales.py` | Lectura, clasificación y exportación de lotes manuales (dominio compartido). |
@@ -367,13 +367,13 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 
 ## 11. Ejecución nocturna programada
 
-El Programador de tareas de Windows conserva `Datalake-Nocturna`, diaria a las 00:00, pero está **deshabilitada desde el 30/11/2026**. La configuración no se borró por si hace falta reactivarla; mientras esté deshabilitada no dispara ninguna corrida. La tarea no guarda contraseña y evita iniciar una segunda instancia si la anterior sigue corriendo.
+El uso actual es la web (sección 14). El Programador de tareas de Windows conserva `Datalake-Nocturna`, diaria a las 00:00, pero está **deshabilitada desde el 30/11/2026** y no se programa ninguna ejecución nueva. La configuración no se borró por si hace falta reactivarla; mientras esté deshabilitada no dispara ninguna corrida. La tarea no guarda contraseña y evita iniciar una segunda instancia si la anterior sigue corriendo.
 
 Cuando está habilitada, la tarea lanza `scripts/ejecutar_datalake_nocturno.ps1`. Ese script entra a la raíz del proyecto, usa `.venv\Scripts\python.exe`, corre `python main.py --modo-nocturno` y anexa la salida a `logs/nocturno_yyyyMMdd.log`.
 
 ### 11.1 Cola y estado
 
-- `src/suscriptores.py` contiene 89 IDs: del 40 al 146, tal como aparecen en `Base de datos de Seedbilling.md`.
+- `src/suscriptores.py` contiene 118 IDs: del 5 al 146, tal como aparecen en `Base de datos de Seedbilling.md`.
 - `estado/finalizadas.json` guarda los IDs ya procesados. Es un archivo local, ignorado por Git.
 - Si el archivo no existe, arranca vacío. Si está corrupto, el programa se detiene para no repetir consultas a ciegas.
 - En cada ciclo se procesan todos los suscriptores pendientes. Después de cada suscriptor correcto se guarda el JSON de inmediato.
@@ -573,7 +573,7 @@ POST /api/trabajos                     {tipo, parametros}
 POST /api/trabajos/archivo             multipart: archivo (.txt/.xlsx) e id_suscriptor opcional
 POST /api/trabajos/suscriptor          {id_suscriptor, anio, mes_desde, mes_hasta}
 POST /api/trabajos/completo            {anio}
-GET  /api/trabajos/opciones            años y meses analizables
+GET  /api/trabajos/opciones            años, meses y cantidad de suscriptores
 GET  /api/trabajos?limite=20
 GET  /api/trabajos/{id}
 GET  /api/trabajos/{id}/log?desde=N    líneas nuevas y siguiente índice
@@ -639,7 +639,7 @@ El worker reutiliza `src.analisis.procesar_suscriptor_mes` y los días muestread
 {"anio": 2026}
 ```
 
-Procesa **todos los suscriptores** de `src/suscriptores.py` por **todos los meses disponibles** de ese año, con la misma regla de la sección 14.4. Va a la cola pesada, así que nunca corre junto con otro completo.
+Procesa **los 118 suscriptores activos** de `src/suscriptores.py` por **todos los meses disponibles** de ese año, con la misma regla de la sección 14.4. Va a la cola pesada, así que nunca corre junto con otro completo.
 
 - Genera un libro por suscriptor: `salida/Suscriptor {id}.xlsx`, con una hoja por mes. Es el mismo resultado que `scripts/consolidar_excels.py`, pero directo.
 - Log por suscriptor y resumen de cada mes; no escribe una línea por clave.
