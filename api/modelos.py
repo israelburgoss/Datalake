@@ -17,6 +17,10 @@ class CrearSuscriptor(BaseModel):
     mes_hasta: int | None = Field(default=None, ge=1, le=12)
 
 
+class CrearCompleto(BaseModel):
+    anio: int | None = None
+
+
 class Progreso(BaseModel):
     actual: int = 0
     total: int | None = None

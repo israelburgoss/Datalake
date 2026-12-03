@@ -1,6 +1,7 @@
 from fastapi import Request
 
 from api.servicios.analisis_archivo import ejecutar as ejecutar_archivo
+from api.servicios.analisis_completo import ejecutar as ejecutar_completo
 from api.servicios.analisis_suscriptor import ejecutar as ejecutar_suscriptor
 from api.servicios.trabajos import MotorTrabajos
 from src.config import (
@@ -20,6 +21,8 @@ def crear_motor() -> MotorTrabajos:
     )
     motor.registrar("archivo", ejecutar_archivo)
     motor.registrar("suscriptor", ejecutar_suscriptor)
+    motor.registrar("completo", ejecutar_completo, pesado=True, reanudable=True)
+    motor.recuperar()
     return motor
 
 
