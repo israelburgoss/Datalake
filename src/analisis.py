@@ -51,10 +51,13 @@ def procesar_suscriptor_mes(
     buscar_firmado: Callable[[str, str], bool] | None = None,
     mostrar_encabezado: Callable[[int, int, int], None] | None = None,
     mostrar_resultado: Callable[[str, str, str, str], None] | None = None,
+    debe_continuar: Callable[[], bool] | None = None,
 ) -> list[Resultado]:
     resultados: list[Resultado] = []
 
     for dia in dias_a_consultar(mes, anio):
+        if debe_continuar and not debe_continuar():
+            break
         inicio, fin = rango_de_dia(mes, dia, anio)
         fecha = date(anio, mes, dia)
         claves = obtener_claves(id_suscriptor, inicio, fin, base_datos)
