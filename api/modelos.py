@@ -10,6 +10,13 @@ class CrearTrabajo(BaseModel):
     parametros: dict[str, Any] = Field(default_factory=dict)
 
 
+class CrearSuscriptor(BaseModel):
+    id_suscriptor: str = Field(min_length=1)
+    anio: int | None = None
+    mes_desde: int = Field(ge=1, le=12)
+    mes_hasta: int | None = Field(default=None, ge=1, le=12)
+
+
 class Progreso(BaseModel):
     actual: int = 0
     total: int | None = None
