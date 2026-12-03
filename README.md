@@ -264,7 +264,7 @@ CLAVE: <49 dígitos> | RUC: <13 dígitos> | ID SUSCRIPTOR: 39 | OK
 
 ## 7. Reporte Excel
 
-`src/exportar_excel.py` genera un libro con una sola hoja, nombrada con el mes en español (`Enero` ... `Octubre`).
+`src/exportar_excel.py` genera un libro con una sola hoja, nombrada con el mes en español (`Enero` ... `Diciembre`).
 
 - Ruta: `RUTA_SALIDA/Suscriptor {id_suscriptor}/reporte_suscriptor{id_suscriptor}_{mes}_{anio}.xlsx`.
 - La carpeta se crea con `mkdir(parents=True, exist_ok=True)`.
@@ -612,7 +612,7 @@ Los reportes tienen el mismo formato del lote manual: hoja `Claves`, `FECHA`, `C
 `POST /api/trabajos/suscriptor` recibe el suscriptor, el año y un mes o rango de meses:
 
 ```json
-{"id_suscriptor": "5", "anio": 2026, "mes_desde": 1, "mes_hasta": 3}
+{"id_suscriptor": "5", "anio": 2026, "mes_desde": 2, "mes_hasta": 3}
 ```
 
 - `anio` es opcional; por defecto usa el año actual.
@@ -620,9 +620,11 @@ Los reportes tienen el mismo formato del lote manual: hoja `Claves`, `FECHA`, `C
 
 Meses disponibles (`GET /api/trabajos/opciones`):
 
-- Año actual: enero hasta el mes actual.
+- Año actual: febrero hasta el mes anterior (meses cerrados). No incluye enero ni el mes en curso.
 - Año anterior: enero a diciembre.
 - Cualquier otro año: no disponible.
+
+Con fecha 3/12/2026, 2026 ofrece febrero a noviembre y 2025 ofrece enero a diciembre.
 
 El worker reutiliza `src.analisis.procesar_suscriptor_mes` y los días muestreados de `src.fechas` (1, 5, 10, 15, 20, 25, 30 y el último del mes). Por cada mes escribe un Excel con el mismo formato del CLI: hoja con el nombre del mes, encabezado y una fila por clave; los días sin comprobantes quedan con la fecha y sin datos.
 
@@ -639,7 +641,9 @@ El worker reutiliza `src.analisis.procesar_suscriptor_mes` y los días muestread
 {"anio": 2026}
 ```
 
-Procesa **los 118 suscriptores activos** de `src/suscriptores.py` por **todos los meses disponibles** de ese año, con la misma regla de la sección 14.4. Va a la cola pesada, así que nunca corre junto con otro completo.
+Procesa **los 118 suscriptores activos** de `src/suscriptores.py` por **todos los meses disponibles** de ese año, con la misma regla de la sección 14.4. Para 2026 eso es febrero a noviembre; para 2025, enero a diciembre. Va a la cola pesada, así que nunca corre junto con otro completo.
+
+La consulta de pendientes (`src.base_datos.obtener_claves_pendientes`) no cambia: se sigue ejecutando un día a la vez por cada suscriptor y mes.
 
 - Genera un libro por suscriptor: `salida/Suscriptor {id}.xlsx`, con una hoja por mes. Es el mismo resultado que `scripts/consolidar_excels.py`, pero directo.
 - Log por suscriptor y resumen de cada mes; no escribe una línea por clave.
