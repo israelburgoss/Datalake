@@ -137,10 +137,13 @@
           </button>
         </div>
       </form>
-      <p class="aviso">
-        Recorre todos los suscriptores y todos los meses disponibles del año.
-        Puede tardar horas y nunca corre junto con otro completo.
-      </p>
+      @if (opciones(); as o) {
+        <p class="aviso">
+          Se analizarán {{ o.suscriptores }} suscriptores activos en todos los
+          meses disponibles del año. Puede tardar horas y nunca corre junto con
+          otro completo.
+        </p>
+      }
     }
   </section>
 

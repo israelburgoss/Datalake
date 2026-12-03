@@ -39,6 +39,7 @@ export interface OpcionAnio {
 
 export interface Opciones {
   anios: OpcionAnio[];
+  suscriptores: number;
 }
 
 export interface Suscriptor {

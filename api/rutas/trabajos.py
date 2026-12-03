@@ -19,6 +19,7 @@ from api.servicios.analisis_suscriptor import preparar_parametros as preparar_su
 from api.servicios.trabajos import MotorTrabajos, TrabajoInvalido, TrabajoNoEncontrado
 from src.claves_manuales import leer_cola
 from src.fechas import meses_disponibles
+from src.suscriptores import SUSCRIPTORES
 
 router = APIRouter(prefix="/trabajos", tags=["trabajos"])
 
@@ -103,7 +104,8 @@ def opciones() -> dict:
         "anios": [
             {"anio": anio, "meses": meses_disponibles(anio, hoy)}
             for anio in (hoy.year - 1, hoy.year)
-        ]
+        ],
+        "suscriptores": len(SUSCRIPTORES),
     }
 
 
