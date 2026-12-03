@@ -62,6 +62,10 @@ El código carga `.env` con `python-dotenv` usando `load_dotenv(override=True)`:
 | `RUTA_SALIDA` | Carpeta local donde se guardan los Excel. Se crea si no existe. |
 | `WEB_HOST` | Interfaz donde escucha la API. Por defecto `127.0.0.1`. En el servidor Ubuntu, la IP de la VPN. |
 | `WEB_PORT` | Puerto de la API. Por defecto `8000`. |
+| `WEB_ESTADO_DIR` | Carpeta de trabajos. Por defecto `estado/web/trabajos`. |
+| `WEB_MAX_LIGEROS` | Trabajos ligeros simultáneos (archivo y suscriptor). Por defecto `2`. |
+| `WEB_MAX_PESADOS` | Análisis completos simultáneos. Por defecto `1`. |
+| `WEB_TTL_HORAS` | Horas que se conservan los trabajos terminados. Por defecto `24`. |
 
 El año se fija en código, en `src/config.py`:
 
@@ -293,7 +297,12 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 | `src/claves_manuales.py` | Lectura, clasificación y exportación de lotes manuales (dominio compartido). |
 | `src/analisis.py` | Clasificación y análisis por suscriptor/mes (dominio compartido). |
 | `api/main.py` | Aplicación FastAPI (salud, CORS de desarrollo y futuras rutas). |
+| `api/dependencias.py` | Construcción del motor de trabajos y dependencia de FastAPI. |
+| `api/modelos.py` | Modelos Pydantic de entrada y salida. |
 | `api/rutas/salud.py` | `GET /api/salud`. |
+| `api/rutas/trabajos.py` | Crear, listar, consultar, log, archivos, descarga y cancelar trabajos. |
+| `api/servicios/trabajos.py` | Motor en disco: colas ligera/pesada, estados, log, cancelación y TTL. |
+| `scripts/verificar_trabajos.py` | Verifica el motor, las colas, la cancelación, la API y la descarga. |
 | `scripts/ejecutar_datalake_nocturno.ps1` | Script que ejecuta `main.py --modo-nocturno` y escribe el log global. |
 | `scripts/instalar_tarea_nocturna.ps1` | Crea o actualiza la tarea `Datalake-Nocturna`. |
 | `scripts/verificar_nocturno.py` | Verificaciones con `assert`, sin credenciales. |
@@ -513,18 +522,48 @@ RUTA_SALIDA/Suscriptor {id}/reporte_claves_manuales_YYYYMMDD_HHMMSS.xlsx
 
 ---
 
-## 14. API web (esqueleto)
+## 14. API web
 
-`api/main.py` publica hoy solo `GET /api/salud`. Los modos de análisis y el frontend Angular se agregan en fases posteriores.
+La API usa FastAPI y comparte el dominio con el CLI (`src/claves_manuales.py`, `src/analisis.py`). Hoy los modos de análisis todavía no están registrados como trabajos; los endpoints responden, pero crear un trabajo devuelve `400` hasta la siguiente fase.
 
 ```powershell
 .venv\Scripts\python.exe -m uvicorn api.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-- `GET /api/salud` responde `{"estado": "ok", "servicio": "datalake-api"}`.
 - `GET /docs` abre la documentación interactiva de FastAPI.
 - CORS habilitado solo para `http://localhost:4200` (desarrollo con `ng serve`).
 - En el servidor Ubuntu, `WEB_HOST` y `WEB_PORT` definen la interfaz y el puerto.
-- Verificación: `.venv\Scripts\python.exe scripts/verificar_api.py`.
+- Verificación: `.venv\Scripts\python.exe scripts/verificar_api.py` y `scripts/verificar_trabajos.py`.
 
-El CLI y la API comparten `src/claves_manuales.py` y `src/analisis.py`; no duplican lógica de negocio.
+### 14.1 Motor de trabajos
+
+Cada ejecución crea una carpeta en `estado/web/trabajos/{id}/`:
+
+```text
+trabajo.json   # tipo, parámetros, estado, progreso, resumen, resultado y error
+log.txt        # líneas con hora, solo se agregan
+salida/        # Excel generados
+```
+
+- Estados: `pendiente`, `ejecutando`, `completado`, `fallido`, `cancelado`.
+- Cola ligera: hasta `WEB_MAX_LIGEROS` trabajos de archivo/suscriptor a la vez.
+- Cola pesada: hasta `WEB_MAX_PESADOS` análisis completos a la vez (por defecto uno).
+- La cancelación es cooperativa: el worker la revisa entre unidades de trabajo.
+- Al reiniciar, los trabajos que quedaron `pendiente` o `ejecutando` se marcan como `fallido` con el motivo.
+- Los trabajos terminales se borran al superar `WEB_TTL_HORAS`.
+- Los IDs son UUID hexadecimales de 32 caracteres; cualquier otro valor responde `404`.
+
+### 14.2 Endpoints
+
+```text
+GET  /api/salud
+POST /api/trabajos                     {tipo, parametros}
+GET  /api/trabajos?limite=20
+GET  /api/trabajos/{id}
+GET  /api/trabajos/{id}/log?desde=N    líneas nuevas y siguiente índice
+GET  /api/trabajos/{id}/archivos
+GET  /api/trabajos/{id}/descarga       Excel único o ZIP con todos
+POST /api/trabajos/{id}/cancelar
+```
+
+La descarga decide el formato por la cantidad real de archivos en `salida/`: uno devuelve el `.xlsx`; varios devuelven un `.zip`.
