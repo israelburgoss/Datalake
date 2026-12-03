@@ -302,7 +302,9 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 | `api/rutas/salud.py` | `GET /api/salud`. |
 | `api/rutas/trabajos.py` | Crear, listar, consultar, log, archivos, descarga y cancelar trabajos. |
 | `api/servicios/trabajos.py` | Motor en disco: colas ligera/pesada, estados, log, cancelación y TTL. |
+| `api/servicios/analisis_archivo.py` | Worker del modo archivo: clasifica y genera un Excel por suscriptor. |
 | `scripts/verificar_trabajos.py` | Verifica el motor, las colas, la cancelación, la API y la descarga. |
+| `scripts/verificar_archivo.py` | Verifica el modo archivo con `.txt`, `.xlsx`, límites y API. |
 | `scripts/ejecutar_datalake_nocturno.ps1` | Script que ejecuta `main.py --modo-nocturno` y escribe el log global. |
 | `scripts/instalar_tarea_nocturna.ps1` | Crea o actualiza la tarea `Datalake-Nocturna`. |
 | `scripts/verificar_nocturno.py` | Verificaciones con `assert`, sin credenciales. |
@@ -524,7 +526,7 @@ RUTA_SALIDA/Suscriptor {id}/reporte_claves_manuales_YYYYMMDD_HHMMSS.xlsx
 
 ## 14. API web
 
-La API usa FastAPI y comparte el dominio con el CLI (`src/claves_manuales.py`, `src/analisis.py`). Hoy los modos de análisis todavía no están registrados como trabajos; los endpoints responden, pero crear un trabajo devuelve `400` hasta la siguiente fase.
+La API usa FastAPI y comparte el dominio con el CLI (`src/claves_manuales.py`, `src/analisis.py`). Hoy está registrado el modo **archivo**; los modos **suscriptor** y **completo** llegan en las siguientes fases.
 
 ```powershell
 .venv\Scripts\python.exe -m uvicorn api.main:app --reload --host 127.0.0.1 --port 8000
@@ -558,6 +560,7 @@ salida/        # Excel generados
 ```text
 GET  /api/salud
 POST /api/trabajos                     {tipo, parametros}
+POST /api/trabajos/archivo             multipart: archivo (.txt/.xlsx) e id_suscriptor opcional
 GET  /api/trabajos?limite=20
 GET  /api/trabajos/{id}
 GET  /api/trabajos/{id}/log?desde=N    líneas nuevas y siguiente índice
@@ -567,3 +570,26 @@ POST /api/trabajos/{id}/cancelar
 ```
 
 La descarga decide el formato por la cantidad real de archivos en `salida/`: uno devuelve el `.xlsx`; varios devuelven un `.zip`.
+
+### 14.3 Modo archivo
+
+`POST /api/trabajos/archivo` recibe un `.txt` o `.xlsx` con el mismo formato de la sección 13. Si el `.txt` trae solo claves, se debe enviar `id_suscriptor` en el formulario.
+
+Validaciones antes de crear el trabajo:
+
+- Extensión `.txt` o `.xlsx`.
+- Tamaño máximo: **5 MB**.
+- Máximo **500 claves**.
+- El archivo debe poder leerse y no puede quedar vacío.
+- `id_suscriptor`, si viene, debe ser numérico.
+
+El worker:
+
+- Lee la cola con `src.claves_manuales.leer_cola`.
+- Clasifica cada clave con los mismos estados del CLI.
+- Escribe el log con la clave enmascarada: primeros 8 y últimos 4 dígitos.
+- Reporta progreso por clave y resumen por estado.
+- Genera un Excel por suscriptor en `salida/Suscriptor {id}/`.
+- Si se cancela entre claves, no guarda reportes parciales.
+
+Los reportes tienen el mismo formato del lote manual: hoja `Claves`, `FECHA`, `CLAVE DE ACCESO`, `RUC`, `ID_SUSCRIPTOR` y `ESTADO EN EL DATALAKE`.
