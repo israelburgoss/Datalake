@@ -13,3 +13,12 @@ def rango_de_dia(mes: int, dia: int, anio: int | None = None) -> tuple[str, str]
     inicio = date(anio, mes, dia)
     fin = inicio + timedelta(days=1)
     return inicio.isoformat(), fin.isoformat()
+
+def meses_disponibles(anio: int, hoy: date | None = None) -> list[int]:
+    """Año en curso: enero hasta el mes actual. Año anterior: enero a diciembre."""
+    hoy = hoy or date.today()
+    if anio == hoy.year:
+        return list(range(1, hoy.month + 1))
+    if anio == hoy.year - 1:
+        return list(range(1, 13))
+    return []
