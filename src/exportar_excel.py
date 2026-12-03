@@ -1,3 +1,4 @@
+import os
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font
 from pathlib import Path
@@ -12,9 +13,7 @@ ENCABEZADOS = [
     "FECHA", "CLAVE DE ACCESO", "RUC", "ID_SUSCRIPTOR", "ESTADO EN EL DATALAKE"
 ]
 
-def crear_hoja(mes: int):
-    libro = Workbook()
-    hoja = libro.active
+def _preparar_hoja(hoja, mes: int) -> None:
     hoja.title = MESES[mes-1]
 
     hoja.merge_cells("A1:E1")
@@ -26,6 +25,10 @@ def crear_hoja(mes: int):
         celda = hoja.cell(row=2, column = col, value = texto or None)
         celda.font = Font(bold=True)
 
+def crear_hoja(mes: int):
+    libro = Workbook()
+    hoja = libro.active
+    _preparar_hoja(hoja, mes)
     return libro, hoja
 
 def escribir_filas(hoja, resultados: list[dict]) -> None:
@@ -71,4 +74,27 @@ def guardar_reporte(
 
     ruta = ruta_archivo(id_suscriptor, mes, anio=anio, carpeta_base=carpeta_base)
     libro.save(ruta)
+    return ruta
+
+def guardar_reporte_consolidado(
+    id_suscriptor: str,
+    resultados_por_mes: list[tuple[int, list[dict]]],
+    *,
+    carpeta_base: Path | str | None = None,
+) -> Path:
+    """Un libro por suscriptor con una hoja por mes."""
+    libro = Workbook()
+    libro.remove(libro.active)
+
+    for mes, resultados in resultados_por_mes:
+        hoja = libro.create_sheet(title=MESES[mes - 1])
+        _preparar_hoja(hoja, mes)
+        escribir_filas(hoja, resultados)
+
+    carpeta = Path(carpeta_base or RUTA_SALIDA)
+    carpeta.mkdir(parents=True, exist_ok=True)
+    ruta = carpeta / f"Suscriptor {id_suscriptor}.xlsx"
+    temporal = ruta.with_suffix(".tmp")
+    libro.save(temporal)
+    os.replace(temporal, ruta)
     return ruta
