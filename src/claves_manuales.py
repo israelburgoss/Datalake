@@ -207,16 +207,22 @@ def procesar_cola(
     marca: str | None = None,
     clasificar_clave: Callable[[str, str], Resultado] | None = None,
     al_clasificar: Callable[[int, int, Resultado], None] | None = None,
+    debe_continuar: Callable[[], bool] | None = None,
 ) -> tuple[list[Resultado], list[Path]]:
     clasificar_clave = clasificar_clave or clasificar
     marca = marca or datetime.now().strftime("%Y%m%d_%H%M%S")
 
     resultados = []
     for numero, (id_suscriptor, clave) in enumerate(cola, start=1):
+        if debe_continuar and not debe_continuar():
+            return resultados, []
         r = clasificar_clave(id_suscriptor, clave)
         resultados.append(r)
         if al_clasificar:
             al_clasificar(numero, len(cola), r)
+
+    if debe_continuar and not debe_continuar():
+        return resultados, []
 
     rutas = [
         guardar_resultados(id_suscriptor, filas, marca, carpeta_base=carpeta_base)
