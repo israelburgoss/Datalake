@@ -303,8 +303,11 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 | `api/rutas/trabajos.py` | Crear, listar, consultar, log, archivos, descarga y cancelar trabajos. |
 | `api/servicios/trabajos.py` | Motor en disco: colas ligera/pesada, estados, log, cancelación y TTL. |
 | `api/servicios/analisis_archivo.py` | Worker del modo archivo: clasifica y genera un Excel por suscriptor. |
+| `api/servicios/analisis_suscriptor.py` | Worker del modo suscriptor: valida meses y genera un Excel por mes. |
+| `api/servicios/formato.py` | Enmascarado de claves para el log. |
 | `scripts/verificar_trabajos.py` | Verifica el motor, las colas, la cancelación, la API y la descarga. |
 | `scripts/verificar_archivo.py` | Verifica el modo archivo con `.txt`, `.xlsx`, límites y API. |
+| `scripts/verificar_suscriptor.py` | Verifica el modo suscriptor: meses, rango, cancelación y API. |
 | `scripts/ejecutar_datalake_nocturno.ps1` | Script que ejecuta `main.py --modo-nocturno` y escribe el log global. |
 | `scripts/instalar_tarea_nocturna.ps1` | Crea o actualiza la tarea `Datalake-Nocturna`. |
 | `scripts/verificar_nocturno.py` | Verificaciones con `assert`, sin credenciales. |
@@ -526,7 +529,7 @@ RUTA_SALIDA/Suscriptor {id}/reporte_claves_manuales_YYYYMMDD_HHMMSS.xlsx
 
 ## 14. API web
 
-La API usa FastAPI y comparte el dominio con el CLI (`src/claves_manuales.py`, `src/analisis.py`). Hoy está registrado el modo **archivo**; los modos **suscriptor** y **completo** llegan en las siguientes fases.
+La API usa FastAPI y comparte el dominio con el CLI (`src/claves_manuales.py`, `src/analisis.py`). Hoy están registrados los modos **archivo** y **suscriptor**; el modo **completo** llega en la siguiente fase.
 
 ```powershell
 .venv\Scripts\python.exe -m uvicorn api.main:app --reload --host 127.0.0.1 --port 8000
@@ -561,6 +564,8 @@ salida/        # Excel generados
 GET  /api/salud
 POST /api/trabajos                     {tipo, parametros}
 POST /api/trabajos/archivo             multipart: archivo (.txt/.xlsx) e id_suscriptor opcional
+POST /api/trabajos/suscriptor          {id_suscriptor, anio, mes_desde, mes_hasta}
+GET  /api/trabajos/opciones            años y meses analizables
 GET  /api/trabajos?limite=20
 GET  /api/trabajos/{id}
 GET  /api/trabajos/{id}/log?desde=N    líneas nuevas y siguiente índice
@@ -593,3 +598,27 @@ El worker:
 - Si se cancela entre claves, no guarda reportes parciales.
 
 Los reportes tienen el mismo formato del lote manual: hoja `Claves`, `FECHA`, `CLAVE DE ACCESO`, `RUC`, `ID_SUSCRIPTOR` y `ESTADO EN EL DATALAKE`.
+
+### 14.4 Modo suscriptor
+
+`POST /api/trabajos/suscriptor` recibe el suscriptor, el año y un mes o rango de meses:
+
+```json
+{"id_suscriptor": "5", "anio": 2026, "mes_desde": 1, "mes_hasta": 3}
+```
+
+- `anio` es opcional; por defecto usa el año actual.
+- `mes_hasta` es opcional; si falta se analiza solo `mes_desde`.
+
+Meses disponibles (`GET /api/trabajos/opciones`):
+
+- Año actual: enero hasta el mes actual.
+- Año anterior: enero a diciembre.
+- Cualquier otro año: no disponible.
+
+El worker reutiliza `src.analisis.procesar_suscriptor_mes` y los días muestreados de `src.fechas` (1, 5, 10, 15, 20, 25, 30 y el último del mes). Por cada mes escribe un Excel con el mismo formato del CLI: hoja con el nombre del mes, encabezado y una fila por clave; los días sin comprobantes quedan con la fecha y sin datos.
+
+- Progreso por mes y resumen por estado.
+- Log con la clave enmascarada.
+- La descarga es `.xlsx` si el rango tiene un mes y `.zip` si tiene varios.
+- La cancelación corta entre días y entre meses; los meses ya guardados se conservan y el mes en curso no se guarda.
