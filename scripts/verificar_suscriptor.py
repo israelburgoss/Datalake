@@ -193,6 +193,7 @@ with tempfile.TemporaryDirectory() as temporal:
 
     opciones = cliente.get("/api/trabajos/opciones")
     assert opciones.status_code == 200
+    assert opciones.json()["suscriptores"] == 118
     anios = {a["anio"]: a["meses"] for a in opciones.json()["anios"]}
     assert anios[hoy.year - 1] == list(range(1, 13))
     assert anios[hoy.year] == meses_disponibles(hoy.year, hoy)

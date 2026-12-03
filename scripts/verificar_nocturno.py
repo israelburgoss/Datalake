@@ -23,8 +23,8 @@ for variable in (
 from src import ciclo, estado, exportar_excel
 from src.suscriptores import SUSCRIPTORES
 
-assert len(SUSCRIPTORES) == 89
-assert SUSCRIPTORES[0] == "40"
+assert len(SUSCRIPTORES) == 118
+assert SUSCRIPTORES[0] == "5"
 assert SUSCRIPTORES[-1] == "146"
 assert len(set(SUSCRIPTORES)) == len(SUSCRIPTORES)
 
@@ -37,9 +37,9 @@ with tempfile.TemporaryDirectory() as temporal:
     assert estado.cargar_finalizadas() == {"40", "146"}
     assert json.loads(estado.RUTA_ESTADO.read_text(encoding="utf-8")) == ["40", "146"]
 
-    assert estado.pendientes({"40", "146"})[0] == "41"
+    assert estado.pendientes({"40", "146"})[0] == "5"
     assert "40" not in estado.pendientes({"40", "146"})
-    assert len(estado.pendientes(set())) == 89
+    assert len(estado.pendientes(set())) == 118
 
     estado.RUTA_ESTADO.write_text("{mal json", encoding="utf-8")
     try:
