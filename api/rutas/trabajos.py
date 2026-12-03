@@ -100,13 +100,12 @@ async def crear_archivo(
 def opciones() -> dict:
     """Años y meses que se pueden analizar."""
     hoy = date.today()
-    return {
-        "anios": [
-            {"anio": anio, "meses": meses_disponibles(anio, hoy)}
-            for anio in (hoy.year - 1, hoy.year)
-        ],
-        "suscriptores": len(SUSCRIPTORES),
-    }
+    anios = []
+    for anio in (hoy.year - 1, hoy.year):
+        meses = meses_disponibles(anio, hoy)
+        if meses:
+            anios.append({"anio": anio, "meses": meses})
+    return {"anios": anios, "suscriptores": len(SUSCRIPTORES)}
 
 
 @router.post("/suscriptor", response_model=TrabajoRespuesta, status_code=201)
