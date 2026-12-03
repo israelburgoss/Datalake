@@ -1,5 +1,6 @@
 from fastapi import Request
 
+from api.servicios.analisis_archivo import ejecutar as ejecutar_archivo
 from api.servicios.trabajos import MotorTrabajos
 from src.config import (
     WEB_ESTADO_DIR,
@@ -10,12 +11,14 @@ from src.config import (
 
 
 def crear_motor() -> MotorTrabajos:
-    return MotorTrabajos(
+    motor = MotorTrabajos(
         WEB_ESTADO_DIR,
         max_ligeros=WEB_MAX_LIGEROS,
         max_pesados=WEB_MAX_PESADOS,
         ttl_horas=WEB_TTL_HORAS,
     )
+    motor.registrar("archivo", ejecutar_archivo)
+    return motor
 
 
 def obtener_motor(request: Request) -> MotorTrabajos:
