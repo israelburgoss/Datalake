@@ -67,6 +67,10 @@ class ContextoTrabajo:
         return ruta
 
     @property
+    def carpeta(self) -> Path:
+        return self._carpeta
+
+    @property
     def entrada(self) -> Path:
         ruta = self._carpeta / "entrada"
         ruta.mkdir(parents=True, exist_ok=True)
@@ -87,16 +91,22 @@ class MotorTrabajos:
         self.ttl_horas = ttl_horas
         self._lock = threading.RLock()
         self._cancelaciones: dict[str, threading.Event] = {}
-        self._ejecutores: dict[str, tuple[Ejecutor, bool]] = {}
+        self._ejecutores: dict[str, tuple[Ejecutor, bool, bool]] = {}
         self._ligero = ThreadPoolExecutor(max_workers=max_ligeros, thread_name_prefix="trabajo-ligero")
         self._pesado = ThreadPoolExecutor(max_workers=max_pesados, thread_name_prefix="trabajo-pesado")
-        self._recuperar_interrumpidos()
 
-    def registrar(self, tipo: str, ejecutar: Ejecutor, *, pesado: bool = False) -> None:
-        self._ejecutores[tipo] = (ejecutar, pesado)
+    def registrar(
+        self,
+        tipo: str,
+        ejecutar: Ejecutor,
+        *,
+        pesado: bool = False,
+        reanudable: bool = False,
+    ) -> None:
+        self._ejecutores[tipo] = (ejecutar, pesado, reanudable)
 
     def tipos(self) -> dict[str, bool]:
-        return {tipo: pesado for tipo, (_, pesado) in self._ejecutores.items()}
+        return {tipo: pesado for tipo, (_, pesado, _) in self._ejecutores.items()}
 
     def crear(
         self,
@@ -137,12 +147,46 @@ class MotorTrabajos:
                 "error": None,
             }
             self._escribir(id_trabajo, datos)
-
-            evento = threading.Event()
-            self._cancelaciones[id_trabajo] = evento
-            ejecutor = self._pesado if self._ejecutores[tipo][1] else self._ligero
-            ejecutor.submit(self._ejecutar, id_trabajo, tipo, datos["parametros"], evento)
+            self._encolar(id_trabajo, tipo, datos["parametros"])
             return datos
+
+    def recuperar(self) -> None:
+        """Reencola los trabajos interrumpidos que se pueden reanudar."""
+        with self._lock:
+            for carpeta in self.carpeta_base.iterdir():
+                if not carpeta.is_dir():
+                    continue
+                try:
+                    datos = self._leer(carpeta.name)
+                except (TrabajoNoEncontrado, ValueError, OSError):
+                    continue
+                if datos.get("estado") not in EN_EJECUCION:
+                    continue
+
+                ejecutor = self._ejecutores.get(datos.get("tipo"))
+                if ejecutor and ejecutor[2]:
+                    datos.update(
+                        estado="pendiente",
+                        iniciado_en=None,
+                        terminado_en=None,
+                        error=None,
+                    )
+                    self._escribir(carpeta.name, datos)
+                    self._agregar_log(carpeta.name, "Reanudado tras reinicio del servidor")
+                    self._encolar(carpeta.name, datos["tipo"], datos.get("parametros") or {})
+                else:
+                    datos.update(
+                        estado="fallido",
+                        error="Interrumpido por reinicio del servidor",
+                        terminado_en=_ahora(),
+                    )
+                    self._escribir(carpeta.name, datos)
+
+    def _encolar(self, id_trabajo: str, tipo: str, parametros: dict) -> None:
+        evento = threading.Event()
+        self._cancelaciones[id_trabajo] = evento
+        ejecutor = self._pesado if self._ejecutores[tipo][1] else self._ligero
+        ejecutor.submit(self._ejecutar, id_trabajo, tipo, parametros, evento)
 
     def detalle(self, id_trabajo: str) -> dict:
         with self._lock:
@@ -322,19 +366,3 @@ class MotorTrabajos:
             json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8"
         )
         os.replace(temporal, ruta)
-
-    def _recuperar_interrumpidos(self) -> None:
-        for carpeta in self.carpeta_base.iterdir():
-            if not carpeta.is_dir():
-                continue
-            try:
-                datos = self._leer(carpeta.name)
-            except (TrabajoNoEncontrado, ValueError, OSError):
-                continue
-            if datos.get("estado") in EN_EJECUCION:
-                datos.update(
-                    estado="fallido",
-                    error="Interrumpido por reinicio del servidor",
-                    terminado_en=_ahora(),
-                )
-                self._escribir(carpeta.name, datos)
