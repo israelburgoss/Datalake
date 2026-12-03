@@ -48,7 +48,7 @@ export class App implements OnDestroy {
   private entradaArchivo = viewChild<ElementRef<HTMLInputElement>>('entradaArchivo');
   private timer: ReturnType<typeof setInterval>;
   private desde = 0;
-  private consultandoLog = false;
+  private consultando = new Set<string>();
 
   readonly meses = MESES;
   readonly tipoActivo = signal<'archivo' | 'suscriptor' | 'completo'>('archivo');
@@ -163,12 +163,18 @@ export class App implements OnDestroy {
   }
 
   abrir(trabajo: Trabajo): void {
+    if (this.trabajo()?.id === trabajo.id) {
+      this.trabajo.set(trabajo);
+      if (TERMINALES.has(trabajo.estado)) {
+        this.cargarArchivos(trabajo.id);
+      }
+      return;
+    }
     this.trabajo.set(trabajo);
     this.lineas.set([]);
     this.archivos.set([]);
     this.error.set('');
     this.desde = 0;
-    this.consultandoLog = false;
     this.cargarLog(trabajo.id);
     if (TERMINALES.has(trabajo.estado)) {
       this.cargarArchivos(trabajo.id);
@@ -270,13 +276,13 @@ export class App implements OnDestroy {
   }
 
   private cargarLog(id: string): void {
-    if (this.consultandoLog) {
+    if (this.consultando.has(id)) {
       return;
     }
-    this.consultandoLog = true;
+    this.consultando.add(id);
     this.api.log(id, this.desde).subscribe({
       next: (respuesta) => {
-        this.consultandoLog = false;
+        this.consultando.delete(id);
         if (this.trabajo()?.id !== id) {
           return;
         }
@@ -287,7 +293,7 @@ export class App implements OnDestroy {
         this.desde = respuesta.siguiente;
       },
       error: (error) => {
-        this.consultandoLog = false;
+        this.consultando.delete(id);
         if (this.trabajo()?.id === id) {
           this.mostrarError(error);
         }
