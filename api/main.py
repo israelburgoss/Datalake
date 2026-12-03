@@ -1,10 +1,14 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from api.dependencias import crear_motor
 from api.rutas import salud, trabajos
+
+DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist" / "frontend" / "browser"
 
 
 @asynccontextmanager
@@ -28,3 +32,7 @@ app.add_middleware(
 
 app.include_router(salud.router, prefix="/api")
 app.include_router(trabajos.router, prefix="/api")
+
+# En producción se sirve el compilado de Angular desde el mismo origen.
+if DIST.is_dir():
+    app.mount("/", StaticFiles(directory=DIST, html=True), name="frontend")
