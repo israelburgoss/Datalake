@@ -1,6 +1,7 @@
+import tempfile
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 
 from api.dependencias import obtener_motor
@@ -11,10 +12,14 @@ from api.modelos import (
     TrabajoRespuesta,
 )
 from api.servicios.trabajos import MotorTrabajos, TrabajoInvalido, TrabajoNoEncontrado
+from src.claves_manuales import leer_cola
 
 router = APIRouter(prefix="/trabajos", tags=["trabajos"])
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+MAX_BYTES = 5 * 1024 * 1024
+MAX_CLAVES = 500
+EXTENSIONES = {".txt", ".xlsx"}
 
 
 def _mime(ruta: Path) -> str:
@@ -25,10 +30,61 @@ def _mime(ruta: Path) -> str:
     return "application/octet-stream"
 
 
+def _validar_entrada(nombre: str, contenido: bytes, id_suscriptor: str | None) -> None:
+    with tempfile.TemporaryDirectory() as temporal:
+        ruta = Path(temporal) / nombre
+        ruta.write_bytes(contenido)
+        try:
+            cola = leer_cola(ruta, id_suscriptor)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"No se pudo leer el archivo: {exc}") from exc
+
+    if not cola:
+        raise HTTPException(status_code=400, detail="No se encontraron claves en el archivo")
+    if len(cola) > MAX_CLAVES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"El archivo supera el máximo de {MAX_CLAVES} claves",
+        )
+
+
 @router.post("", response_model=TrabajoRespuesta, status_code=201)
 def crear(datos: CrearTrabajo, motor: MotorTrabajos = Depends(obtener_motor)) -> dict:
     try:
         return motor.crear(datos.tipo, datos.parametros)
+    except TrabajoInvalido as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/archivo", response_model=TrabajoRespuesta, status_code=201)
+async def crear_archivo(
+    archivo: UploadFile = File(...),
+    id_suscriptor: str | None = Form(None),
+    motor: MotorTrabajos = Depends(obtener_motor),
+) -> dict:
+    nombre = Path(archivo.filename or "").name
+    if not nombre or Path(nombre).suffix.lower() not in EXTENSIONES:
+        raise HTTPException(status_code=400, detail="Usa un archivo .txt o .xlsx")
+
+    id_suscriptor = (id_suscriptor or "").strip() or None
+    if id_suscriptor and not id_suscriptor.isdigit():
+        raise HTTPException(status_code=400, detail="id_suscriptor debe ser numérico")
+
+    contenido = await archivo.read()
+    if len(contenido) > MAX_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"El archivo supera los {MAX_BYTES // (1024 * 1024)} MB",
+        )
+
+    _validar_entrada(nombre, contenido, id_suscriptor)
+
+    try:
+        return motor.crear(
+            "archivo",
+            {"archivo": nombre, "id_suscriptor": id_suscriptor},
+            archivos_entrada={nombre: contenido},
+        )
     except TrabajoInvalido as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
