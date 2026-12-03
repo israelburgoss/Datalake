@@ -296,7 +296,7 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 | `src/ciclo.py` | Recorrido de meses, log por suscriptor y bucle nocturno. |
 | `src/claves_manuales.py` | Lectura, clasificación y exportación de lotes manuales (dominio compartido). |
 | `src/analisis.py` | Clasificación y análisis por suscriptor/mes (dominio compartido). |
-| `api/main.py` | Aplicación FastAPI (salud, CORS de desarrollo y futuras rutas). |
+| `api/main.py` | Aplicación FastAPI y publicación del frontend compilado. |
 | `api/dependencias.py` | Construcción del motor de trabajos y dependencia de FastAPI. |
 | `api/modelos.py` | Modelos Pydantic de entrada y salida. |
 | `api/rutas/salud.py` | `GET /api/salud`. |
@@ -306,10 +306,14 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 | `api/servicios/analisis_suscriptor.py` | Worker del modo suscriptor: valida meses y genera un Excel por mes. |
 | `api/servicios/analisis_completo.py` | Worker del modo completo: recorre todos los suscriptores y reanuda tras un reinicio. |
 | `api/servicios/formato.py` | Enmascarado de claves para el log. |
+| `frontend/src/app/app.ts` | Pantalla interna: formularios, progreso, log y descargas. |
+| `frontend/src/app/api.ts` | Cliente HTTP de la API de trabajos. |
+| `frontend/proxy.conf.json` | Proxy `/api` hacia `127.0.0.1:8000` para desarrollo. |
 | `scripts/verificar_trabajos.py` | Verifica el motor, las colas, la cancelación, la API y la descarga. |
 | `scripts/verificar_archivo.py` | Verifica el modo archivo con `.txt`, `.xlsx`, límites y API. |
 | `scripts/verificar_suscriptor.py` | Verifica el modo suscriptor: meses, rango, cancelación y API. |
 | `scripts/verificar_completo.py` | Verifica el modo completo, la cola pesada y la reanudación. |
+| `scripts/verificar_frontend.py` | Compila Angular y verifica que FastAPI publica la pantalla. |
 | `scripts/ejecutar_datalake_nocturno.ps1` | Script que ejecuta `main.py --modo-nocturno` y escribe el log global. |
 | `scripts/instalar_tarea_nocturna.ps1` | Crea o actualiza la tarea `Datalake-Nocturna`. |
 | `scripts/verificar_nocturno.py` | Verificaciones con `assert`, sin credenciales. |
@@ -538,7 +542,8 @@ La API usa FastAPI y comparte el dominio con el CLI (`src/claves_manuales.py`, `
 ```
 
 - `GET /docs` abre la documentación interactiva de FastAPI.
-- CORS habilitado solo para `http://localhost:4200` (desarrollo con `ng serve`).
+- En desarrollo, Angular usa `frontend/proxy.conf.json` para enviar `/api` a `127.0.0.1:8000`.
+- CORS habilitado solo para `http://localhost:4200` (por si se llama a la API sin proxy).
 - En el servidor Ubuntu, `WEB_HOST` y `WEB_PORT` definen la interfaz y el puerto.
 - Verificación: `.venv\Scripts\python.exe scripts/verificar_api.py` y `scripts/verificar_trabajos.py`.
 
@@ -648,3 +653,42 @@ Reanudación:
 - Un suscriptor se considera terminado solo cuando su libro quedó guardado y anotado en `progreso.json`; si se corta a mitad, se reprocesa completo.
 - La cancelación conserva los suscriptores ya guardados.
 - La descarga contiene los libros en un `.zip` (son varios).
+
+### 14.6 Frontend
+
+`frontend/` es una aplicación Angular 21 standalone, sin router: una sola pantalla con tres pestañas (**Por archivo**, **Por suscriptor**, **Completo**). Usa signals y `HttpClient`.
+
+La pantalla:
+
+- Formularios de los tres modos; los años y meses salen de `GET /api/trabajos/opciones`.
+- Trabajo activo: estado, progreso, resumen por estado, archivos generados y descarga (`.xlsx` o `.zip`).
+- Log de solo lectura en un recuadro tipo terminal; consulta `GET /api/trabajos/{id}/log?desde=N` cada 1,5 s y solo pide las líneas nuevas.
+- Botón Cancelar mientras el trabajo no terminó.
+- Lista de trabajos recientes; al elegir uno se retoma su log y su descarga.
+
+Desarrollo:
+
+```powershell
+cd frontend
+npm install
+npm start
+```
+
+`http://localhost:4200` con proxy de `/api` a `http://127.0.0.1:8000`.
+
+Compilado:
+
+```powershell
+cd frontend
+npm run build
+```
+
+Genera `frontend/dist/frontend/browser/`. Si esa carpeta existe al arrancar FastAPI, `api/main.py` la publica en `/`, así el servidor Ubuntu sirve pantalla y API en el mismo origen y puerto. Sin compilar, la API funciona igual y `/docs` sigue disponible.
+
+Verificación:
+
+```powershell
+.venv\Scripts\python.exe scripts/verificar_frontend.py
+```
+
+Compila el frontend y comprueba el `index.html`, los bundles, el proxy y que FastAPI responde `/` y `/api/salud`.
