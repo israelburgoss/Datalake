@@ -66,6 +66,12 @@ class ContextoTrabajo:
         ruta.mkdir(parents=True, exist_ok=True)
         return ruta
 
+    @property
+    def entrada(self) -> Path:
+        ruta = self._carpeta / "entrada"
+        ruta.mkdir(parents=True, exist_ok=True)
+        return ruta
+
 
 class MotorTrabajos:
     def __init__(
@@ -92,7 +98,13 @@ class MotorTrabajos:
     def tipos(self) -> dict[str, bool]:
         return {tipo: pesado for tipo, (_, pesado) in self._ejecutores.items()}
 
-    def crear(self, tipo: str, parametros: dict | None = None) -> dict:
+    def crear(
+        self,
+        tipo: str,
+        parametros: dict | None = None,
+        *,
+        archivos_entrada: dict[str, bytes] | None = None,
+    ) -> dict:
         with self._lock:
             if tipo not in self._ejecutores:
                 raise TrabajoInvalido(f"Tipo de trabajo no soportado: {tipo}")
@@ -102,6 +114,14 @@ class MotorTrabajos:
             id_trabajo = uuid.uuid4().hex
             carpeta = self.carpeta_base / id_trabajo
             (carpeta / "salida").mkdir(parents=True, exist_ok=True)
+            if archivos_entrada:
+                entrada = carpeta / "entrada"
+                entrada.mkdir(parents=True, exist_ok=True)
+                for nombre, contenido in archivos_entrada.items():
+                    nombre_seguro = Path(nombre).name
+                    if not nombre_seguro:
+                        raise TrabajoInvalido("Nombre de archivo de entrada inválido")
+                    (entrada / nombre_seguro).write_bytes(contenido)
 
             datos = {
                 "id": id_trabajo,
