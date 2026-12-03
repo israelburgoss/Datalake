@@ -1,0 +1,241 @@
+<header class="cabecera">
+  <div class="cabecera-texto">
+    <h1>Datalake</h1>
+    <p>Análisis de comprobantes electrónicos</p>
+  </div>
+  <span class="interno">Uso interno</span>
+</header>
+
+<main>
+  <section class="panel">
+    <nav class="pestanas" aria-label="Modo de análisis">
+      <button
+        type="button"
+        [class.activo]="tipoActivo() === 'archivo'"
+        (click)="tipoActivo.set('archivo')"
+      >
+        Por archivo
+      </button>
+      <button
+        type="button"
+        [class.activo]="tipoActivo() === 'suscriptor'"
+        (click)="tipoActivo.set('suscriptor')"
+      >
+        Por suscriptor
+      </button>
+      <button
+        type="button"
+        [class.activo]="tipoActivo() === 'completo'"
+        (click)="tipoActivo.set('completo')"
+      >
+        Completo
+      </button>
+    </nav>
+
+    @if (error()) {
+      <p class="error" role="alert">{{ error() }}</p>
+    }
+
+    @if (tipoActivo() === 'archivo') {
+      <form class="formulario" (ngSubmit)="enviarArchivo()">
+        <label class="campo ancho">
+          <span>Archivo (.txt o .xlsx)</span>
+          <input
+            #entradaArchivo
+            type="file"
+            accept=".txt,.xlsx"
+            (change)="elegirArchivo($event)"
+          />
+        </label>
+        <label class="campo">
+          <span>ID de suscriptor (opcional)</span>
+          <input
+            [(ngModel)]="idArchivo"
+            name="idArchivo"
+            inputmode="numeric"
+            placeholder="Solo si el .txt trae claves sueltas"
+          />
+        </label>
+        <div class="acciones">
+          <button type="submit" [disabled]="enviando()">
+            {{ enviando() ? 'Enviando…' : 'Analizar archivo' }}
+          </button>
+        </div>
+      </form>
+      <p class="ayuda">
+        Máximo 5 MB y 500 claves. Se genera un Excel por suscriptor.
+      </p>
+    }
+
+    @if (tipoActivo() === 'suscriptor') {
+      <form class="formulario" (ngSubmit)="enviarSuscriptor()">
+        <label class="campo">
+          <span>ID de suscriptor</span>
+          <input
+            [(ngModel)]="idSuscriptor"
+            name="idSuscriptor"
+            inputmode="numeric"
+            placeholder="Ej. 5"
+          />
+        </label>
+        <label class="campo">
+          <span>Año</span>
+          <select
+            [ngModel]="anioSuscriptor"
+            (ngModelChange)="cambiarAnio($event)"
+            name="anioSuscriptor"
+          >
+            @for (opcion of opciones()?.anios ?? []; track opcion.anio) {
+              <option [ngValue]="opcion.anio">{{ opcion.anio }}</option>
+            }
+          </select>
+        </label>
+        <label class="campo">
+          <span>Desde</span>
+          <select
+            [ngModel]="mesDesde"
+            (ngModelChange)="cambiarMesDesde($event)"
+            name="mesDesde"
+          >
+            @for (mes of mesesSuscriptor(); track mes) {
+              <option [ngValue]="mes">{{ meses[mes - 1] }}</option>
+            }
+          </select>
+        </label>
+        <label class="campo">
+          <span>Hasta</span>
+          <select [(ngModel)]="mesHasta" name="mesHasta">
+            @for (mes of mesesHasta(); track mes) {
+              <option [ngValue]="mes">{{ meses[mes - 1] }}</option>
+            }
+          </select>
+        </label>
+        <div class="acciones">
+          <button type="submit" [disabled]="enviando()">
+            {{ enviando() ? 'Enviando…' : 'Analizar suscriptor' }}
+          </button>
+        </div>
+      </form>
+      <p class="ayuda">
+        Un Excel por mes. Un rango de varios meses se descarga como ZIP.
+      </p>
+    }
+
+    @if (tipoActivo() === 'completo') {
+      <form class="formulario" (ngSubmit)="enviarCompleto()">
+        <label class="campo">
+          <span>Año</span>
+          <select [(ngModel)]="anioCompleto" name="anioCompleto">
+            @for (opcion of opciones()?.anios ?? []; track opcion.anio) {
+              <option [ngValue]="opcion.anio">{{ opcion.anio }}</option>
+            }
+          </select>
+        </label>
+        <div class="acciones">
+          <button type="submit" [disabled]="enviando()">
+            {{ enviando() ? 'Enviando…' : 'Iniciar análisis completo' }}
+          </button>
+        </div>
+      </form>
+      <p class="aviso">
+        Recorre todos los suscriptores y todos los meses disponibles del año.
+        Puede tardar horas y nunca corre junto con otro completo.
+      </p>
+    }
+  </section>
+
+  @if (trabajo(); as t) {
+    <section class="panel trabajo">
+      <div class="trabajo-cabecera">
+        <div>
+          <h2>
+            {{ tipoEtiqueta(t.tipo) }}
+            <span [class]="'estado ' + t.estado">{{ t.estado }}</span>
+          </h2>
+          <p class="meta">
+            Creado
+            @if (t.creado_en) {
+              {{ t.creado_en | date: 'dd/MM/yyyy HH:mm' }}
+            }
+            · {{ t.id }}
+          </p>
+        </div>
+        <div class="acciones">
+          @if (!esTerminal(t.estado)) {
+            <button type="button" class="secundario" (click)="cancelar()">Cancelar</button>
+          }
+          @if (archivos().length) {
+            <a class="boton" [href]="urlDescarga(t.id)">Descargar</a>
+          }
+        </div>
+      </div>
+
+      @if (t.error) {
+        <p class="error">{{ t.error }}</p>
+      }
+
+      <div class="progreso">
+        <div class="barra" aria-hidden="true">
+          <span [style.width.%]="porcentaje()"></span>
+        </div>
+        <p class="meta">
+          {{ t.progreso.actual }}
+          @if (t.progreso.total !== null) {
+            / {{ t.progreso.total }}
+          }
+          {{ t.progreso.unidad }}
+        </p>
+      </div>
+
+      @if (resumen(t).length) {
+        <ul class="resumen">
+          @for (item of resumen(t); track item.estado) {
+            <li><strong>{{ item.cantidad }}</strong> {{ item.estado }}</li>
+          }
+        </ul>
+      }
+
+      @if (archivos().length) {
+        <ul class="archivos">
+          @for (archivo of archivos(); track archivo.nombre) {
+            <li>
+              <span>{{ archivo.nombre }}</span>
+              <small>{{ formatoBytes(archivo.tamano) }}</small>
+            </li>
+          }
+        </ul>
+      }
+
+      <h3>Registro</h3>
+      <pre #terminal class="terminal" aria-readonly="true">{{ lineas().join('\n') || 'Sin actividad todavía.' }}</pre>
+    </section>
+  }
+
+  <section class="panel">
+    <h2>Trabajos recientes</h2>
+    @if (recientes().length) {
+      <ul class="recientes">
+        @for (t of recientes(); track t.id) {
+          <li>
+            <button
+              type="button"
+              class="fila-trabajo"
+              [class.activo]="trabajo()?.id === t.id"
+              (click)="abrir(t)"
+            >
+              <span [class]="'estado ' + t.estado">{{ t.estado }}</span>
+              <span class="tipo">{{ tipoEtiqueta(t.tipo) }}</span>
+              <span class="fecha">
+                @if (t.creado_en) {
+                  {{ t.creado_en | date: 'dd/MM HH:mm' }}
+                }
+              </span>
+            </button>
+          </li>
+        }
+      </ul>
+    } @else {
+      <p class="vacio">Todavía no hay trabajos.</p>
+    }
+  </section>
+</main>

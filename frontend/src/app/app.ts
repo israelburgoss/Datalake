@@ -1,0 +1,347 @@
+import { DatePipe } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import {
+  Component,
+  ElementRef,
+  OnDestroy,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { Observable } from 'rxjs';
+
+import { Api, ArchivoInfo, Opciones, Trabajo } from './api';
+
+const MESES = [
+  'Enero',
+  'Febrero',
+  'Marzo',
+  'Abril',
+  'Mayo',
+  'Junio',
+  'Julio',
+  'Agosto',
+  'Septiembre',
+  'Octubre',
+  'Noviembre',
+  'Diciembre',
+];
+
+const TERMINALES = new Set(['completado', 'fallido', 'cancelado']);
+
+const TIPOS: Record<string, string> = {
+  archivo: 'Por archivo',
+  suscriptor: 'Por suscriptor',
+  completo: 'Completo',
+};
+
+@Component({
+  selector: 'app-root',
+  imports: [FormsModule, DatePipe],
+  templateUrl: './app.html',
+  styleUrl: './app.css',
+})
+export class App implements OnDestroy {
+  private api = inject(Api);
+  private terminal = viewChild<ElementRef<HTMLElement>>('terminal');
+  private entradaArchivo = viewChild<ElementRef<HTMLInputElement>>('entradaArchivo');
+  private timer: ReturnType<typeof setInterval>;
+  private desde = 0;
+  private consultandoLog = false;
+
+  readonly meses = MESES;
+  readonly tipoActivo = signal<'archivo' | 'suscriptor' | 'completo'>('archivo');
+  readonly opciones = signal<Opciones | null>(null);
+  readonly trabajo = signal<Trabajo | null>(null);
+  readonly lineas = signal<string[]>([]);
+  readonly archivos = signal<ArchivoInfo[]>([]);
+  readonly recientes = signal<Trabajo[]>([]);
+  readonly error = signal('');
+  readonly enviando = signal(false);
+
+  idSuscriptor = '';
+  anioSuscriptor = new Date().getFullYear();
+  mesDesde = new Date().getMonth() + 1;
+  mesHasta = new Date().getMonth() + 1;
+  anioCompleto = new Date().getFullYear();
+  archivo: File | null = null;
+  idArchivo = '';
+
+  constructor() {
+    this.api.opciones().subscribe({
+      next: (opciones) => {
+        this.opciones.set(opciones);
+        const actual =
+          opciones.anios.find((opcion) => opcion.anio === new Date().getFullYear()) ??
+          opciones.anios.at(-1);
+        if (actual) {
+          const ultimo = actual.meses.at(-1) ?? 1;
+          this.anioSuscriptor = actual.anio;
+          this.anioCompleto = actual.anio;
+          this.mesDesde = ultimo;
+          this.mesHasta = ultimo;
+        }
+      },
+      error: (error) => this.mostrarError(error),
+    });
+
+    this.recargarRecientes();
+    this.timer = setInterval(() => this.actualizar(), 1500);
+  }
+
+  ngOnDestroy(): void {
+    clearInterval(this.timer);
+  }
+
+  mesesSuscriptor(): number[] {
+    return (
+      this.opciones()?.anios.find((opcion) => opcion.anio === this.anioSuscriptor)?.meses ?? []
+    );
+  }
+
+  mesesHasta(): number[] {
+    return this.mesesSuscriptor().filter((mes) => mes >= this.mesDesde);
+  }
+
+  cambiarAnio(anio: number): void {
+    this.anioSuscriptor = anio;
+    const meses = this.mesesSuscriptor();
+    if (!meses.includes(this.mesDesde)) {
+      this.mesDesde = meses.at(-1) ?? 1;
+    }
+    if (this.mesHasta < this.mesDesde) {
+      this.mesHasta = this.mesDesde;
+    }
+  }
+
+  cambiarMesDesde(mes: number): void {
+    this.mesDesde = mes;
+    if (this.mesHasta < mes) {
+      this.mesHasta = mes;
+    }
+  }
+
+  elegirArchivo(event: Event): void {
+    const entrada = event.target as HTMLInputElement;
+    this.archivo = entrada.files?.[0] ?? null;
+  }
+
+  enviarArchivo(): void {
+    if (!this.archivo) {
+      this.error.set('Elegí un archivo .txt o .xlsx.');
+      return;
+    }
+    this.crear(this.api.crearArchivo(this.archivo, this.idArchivo.trim() || null), () => {
+      this.archivo = null;
+      this.idArchivo = '';
+      const entrada = this.entradaArchivo()?.nativeElement;
+      if (entrada) {
+        entrada.value = '';
+      }
+    });
+  }
+
+  enviarSuscriptor(): void {
+    const id = this.idSuscriptor.trim();
+    if (!id) {
+      this.error.set('Ingresá el ID del suscriptor.');
+      return;
+    }
+    this.crear(
+      this.api.crearSuscriptor({
+        id_suscriptor: id,
+        anio: this.anioSuscriptor,
+        mes_desde: this.mesDesde,
+        mes_hasta: this.mesHasta,
+      }),
+    );
+  }
+
+  enviarCompleto(): void {
+    this.crear(this.api.crearCompleto(this.anioCompleto));
+  }
+
+  abrir(trabajo: Trabajo): void {
+    this.trabajo.set(trabajo);
+    this.lineas.set([]);
+    this.archivos.set([]);
+    this.error.set('');
+    this.desde = 0;
+    this.consultandoLog = false;
+    this.cargarLog(trabajo.id);
+    if (TERMINALES.has(trabajo.estado)) {
+      this.cargarArchivos(trabajo.id);
+    }
+  }
+
+  cancelar(): void {
+    const trabajo = this.trabajo();
+    if (!trabajo || !confirm('¿Cancelar el trabajo en curso?')) {
+      return;
+    }
+    this.api.cancelar(trabajo.id).subscribe({
+      next: (actual) => {
+        this.trabajo.set(actual);
+        this.cargarLog(actual.id);
+        this.cargarArchivos(actual.id);
+        this.recargarRecientes();
+      },
+      error: (error) => this.mostrarError(error),
+    });
+  }
+
+  porcentaje(): number {
+    const progreso = this.trabajo()?.progreso;
+    if (!progreso?.total) {
+      return 0;
+    }
+    return Math.min(100, Math.round((progreso.actual * 100) / progreso.total));
+  }
+
+  resumen(trabajo: Trabajo): { estado: string; cantidad: number }[] {
+    return Object.entries(trabajo.resumen).map(([estado, cantidad]) => ({
+      estado,
+      cantidad,
+    }));
+  }
+
+  esTerminal(estado: string): boolean {
+    return TERMINALES.has(estado);
+  }
+
+  tipoEtiqueta(tipo: string): string {
+    return TIPOS[tipo] ?? tipo;
+  }
+
+  formatoBytes(bytes: number): string {
+    if (bytes < 1024) {
+      return `${bytes} B`;
+    }
+    if (bytes < 1024 * 1024) {
+      return `${(bytes / 1024).toFixed(1)} KB`;
+    }
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  urlDescarga(id: string): string {
+    return this.api.urlDescarga(id);
+  }
+
+  private crear(observable: Observable<Trabajo>, alCrear?: () => void): void {
+    this.enviando.set(true);
+    this.error.set('');
+    observable.subscribe({
+      next: (trabajo) => {
+        this.enviando.set(false);
+        alCrear?.();
+        this.abrir(trabajo);
+        this.recargarRecientes();
+      },
+      error: (error) => {
+        this.enviando.set(false);
+        this.mostrarError(error);
+      },
+    });
+  }
+
+  private actualizar(): void {
+    const trabajo = this.trabajo();
+    if (!trabajo || TERMINALES.has(trabajo.estado)) {
+      return;
+    }
+
+    this.api.detalle(trabajo.id).subscribe({
+      next: (actual) => {
+        if (this.trabajo()?.id !== actual.id) {
+          return;
+        }
+        this.trabajo.set(actual);
+        this.cargarLog(actual.id);
+        if (TERMINALES.has(actual.estado)) {
+          this.cargarArchivos(actual.id);
+          this.recargarRecientes();
+        }
+      },
+      error: () => {
+        // Un trabajo vencido o borrado deja de refrescarse sin romper la pantalla.
+      },
+    });
+  }
+
+  private cargarLog(id: string): void {
+    if (this.consultandoLog) {
+      return;
+    }
+    this.consultandoLog = true;
+    this.api.log(id, this.desde).subscribe({
+      next: (respuesta) => {
+        this.consultandoLog = false;
+        if (this.trabajo()?.id !== id) {
+          return;
+        }
+        if (respuesta.lineas.length) {
+          this.lineas.update((previas) => [...previas, ...respuesta.lineas]);
+          this.desplazar();
+        }
+        this.desde = respuesta.siguiente;
+      },
+      error: (error) => {
+        this.consultandoLog = false;
+        if (this.trabajo()?.id === id) {
+          this.mostrarError(error);
+        }
+      },
+    });
+  }
+
+  private cargarArchivos(id: string): void {
+    this.api.archivos(id).subscribe({
+      next: (respuesta) => {
+        if (this.trabajo()?.id === id) {
+          this.archivos.set(respuesta.archivos);
+        }
+      },
+      error: (error) => this.mostrarError(error),
+    });
+  }
+
+  private recargarRecientes(): void {
+    this.api.listar().subscribe({
+      next: (trabajos) => this.recientes.set(trabajos),
+      error: (error) => this.mostrarError(error),
+    });
+  }
+
+  private desplazar(): void {
+    const terminal = this.terminal()?.nativeElement;
+    if (!terminal) {
+      return;
+    }
+    const seguir =
+      terminal.scrollHeight - terminal.scrollTop - terminal.clientHeight < 80;
+    if (!seguir) {
+      return;
+    }
+    requestAnimationFrame(() => terminal.scrollTo({ top: terminal.scrollHeight }));
+  }
+
+  private mostrarError(error: unknown): void {
+    if (error instanceof HttpErrorResponse) {
+      const detalle = error.error?.detail;
+      if (Array.isArray(detalle)) {
+        this.error.set(detalle.map((item) => item?.msg ?? String(item)).join('. '));
+        return;
+      }
+      if (typeof detalle === 'string') {
+        this.error.set(detalle);
+        return;
+      }
+      if (error.status === 0) {
+        this.error.set('No se pudo conectar con la API.');
+        return;
+      }
+    }
+    this.error.set('Ocurrió un error inesperado.');
+  }
+}
