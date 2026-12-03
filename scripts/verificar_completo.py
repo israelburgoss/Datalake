@@ -63,6 +63,15 @@ analisis_completo.obtener_claves_pendientes = claves_falsas
 
 assert meses_disponibles(anio) == todos_meses
 
+meses_actuales = meses_disponibles(hoy.year, hoy)
+if meses_actuales:
+    assert analisis_completo.preparar_parametros({"anio": hoy.year}) == (
+        hoy.year,
+        meses_actuales,
+    )
+assert 1 not in meses_actuales
+assert hoy.month not in meses_actuales
+
 with tempfile.TemporaryDirectory() as temporal:
     base = Path(temporal) / "trabajos"
     motor = MotorTrabajos(base, max_ligeros=1, max_pesados=1, ttl_horas=24)

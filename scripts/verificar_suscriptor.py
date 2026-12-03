@@ -55,10 +55,14 @@ assert len(MESES) == 12
 assert MESES[10] == "Noviembre" and MESES[11] == "Diciembre"
 
 # --- Meses disponibles --------------------------------------------------------
-assert meses_disponibles(2026, date(2026, 12, 2)) == list(range(1, 13))
-assert meses_disponibles(2026, date(2026, 3, 15)) == [1, 2, 3]
+assert meses_disponibles(2026, date(2026, 12, 2)) == list(range(2, 12))
+assert meses_disponibles(2026, date(2026, 3, 15)) == [2]
 assert meses_disponibles(2025, date(2026, 3, 15)) == list(range(1, 13))
 assert meses_disponibles(2024, date(2026, 3, 15)) == []
+
+meses_actuales = meses_disponibles(hoy.year, hoy)
+assert 1 not in meses_actuales
+assert hoy.month not in meses_actuales
 
 # --- Validación de parámetros -------------------------------------------------
 preparar = analisis_suscriptor.preparar_parametros
@@ -80,6 +84,14 @@ for malo in (
         pass
     else:
         raise AssertionError(f"Parámetros inválidos aceptados: {malo}")
+
+for mes in (1, 12):
+    try:
+        preparar({"id_suscriptor": "5", "anio": hoy.year, "mes_desde": mes})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(f"El mes {mes} del año actual debería estar fuera")
 
 with tempfile.TemporaryDirectory() as temporal:
     temporal = Path(temporal)
@@ -196,7 +208,10 @@ with tempfile.TemporaryDirectory() as temporal:
     assert opciones.json()["suscriptores"] == 118
     anios = {a["anio"]: a["meses"] for a in opciones.json()["anios"]}
     assert anios[hoy.year - 1] == list(range(1, 13))
-    assert anios[hoy.year] == meses_disponibles(hoy.year, hoy)
+    if meses_actuales:
+        assert anios[hoy.year] == meses_actuales
+    else:
+        assert hoy.year not in anios
 
     respuesta = cliente.post(
         "/api/trabajos/suscriptor",
