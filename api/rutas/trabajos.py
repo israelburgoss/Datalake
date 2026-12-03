@@ -1,4 +1,5 @@
 import tempfile
+from datetime import date
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
@@ -7,12 +8,15 @@ from fastapi.responses import FileResponse
 from api.dependencias import obtener_motor
 from api.modelos import (
     ArchivosRespuesta,
+    CrearSuscriptor,
     CrearTrabajo,
     LogRespuesta,
     TrabajoRespuesta,
 )
+from api.servicios.analisis_suscriptor import preparar_parametros
 from api.servicios.trabajos import MotorTrabajos, TrabajoInvalido, TrabajoNoEncontrado
 from src.claves_manuales import leer_cola
+from src.fechas import meses_disponibles
 
 router = APIRouter(prefix="/trabajos", tags=["trabajos"])
 
@@ -85,6 +89,35 @@ async def crear_archivo(
             {"archivo": nombre, "id_suscriptor": id_suscriptor},
             archivos_entrada={nombre: contenido},
         )
+    except TrabajoInvalido as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/opciones")
+def opciones() -> dict:
+    """Años y meses que se pueden analizar."""
+    hoy = date.today()
+    return {
+        "anios": [
+            {"anio": anio, "meses": meses_disponibles(anio, hoy)}
+            for anio in (hoy.year - 1, hoy.year)
+        ]
+    }
+
+
+@router.post("/suscriptor", response_model=TrabajoRespuesta, status_code=201)
+def crear_suscriptor(
+    datos: CrearSuscriptor,
+    motor: MotorTrabajos = Depends(obtener_motor),
+) -> dict:
+    parametros = datos.model_dump()
+    try:
+        preparar_parametros(parametros)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    try:
+        return motor.crear("suscriptor", parametros)
     except TrabajoInvalido as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
