@@ -2,7 +2,11 @@ import pyodbc
 from src.config import cadena_conexion
 
 def conectarbase(nombre_base:str) -> pyodbc.Connection:
-    return pyodbc.connect(cadena_conexion(nombre_base), readonly=True)
+    cn = pyodbc.connect(cadena_conexion(nombre_base), readonly=True)
+    cur = cn.cursor()
+    cur.execute("SET ARITHABORT ON")
+    cur.close()
+    return cn
 
 CONSULTA_PENDIENTES = """
 SELECT TOP 100
