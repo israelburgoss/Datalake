@@ -581,9 +581,12 @@ GET  /api/trabajos/{id}/log?desde=N    líneas nuevas y siguiente índice
 GET  /api/trabajos/{id}/archivos
 GET  /api/trabajos/{id}/descarga       Excel único o ZIP con todos
 POST /api/trabajos/{id}/cancelar
+POST /api/trabajos/{id}/reanudar       solo completos fallidos o cancelados
 ```
 
 La descarga decide el formato por la cantidad real de archivos en `salida/`: uno devuelve el `.xlsx`; varios devuelven un `.zip`.
+
+Un completo que se cortó por una desconexión se reanuda desde el botón **Reanudar** o con `POST /api/trabajos/{id}/reanudar`. Mantiene los suscriptores ya guardados en `progreso.json` y sus Excel; continúa por el primero que no terminó. Los tipos que no son reanudables devuelven `400`.
 
 ### 14.3 Modo archivo
 

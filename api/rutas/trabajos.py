@@ -196,3 +196,13 @@ def cancelar(id_trabajo: str, motor: MotorTrabajos = Depends(obtener_motor)) -> 
         return motor.cancelar(id_trabajo)
     except TrabajoNoEncontrado as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/{id_trabajo}/reanudar", response_model=TrabajoRespuesta)
+def reanudar(id_trabajo: str, motor: MotorTrabajos = Depends(obtener_motor)) -> dict:
+    try:
+        return motor.reanudar(id_trabajo)
+    except TrabajoNoEncontrado as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except TrabajoInvalido as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -164,6 +164,9 @@
           </p>
         </div>
         <div class="acciones">
+          @if (puedeReanudar(t)) {
+            <button type="button" (click)="reanudar()">Reanudar</button>
+          }
           @if (!esTerminal(t.estado)) {
             <button type="button" class="secundario" (click)="cancelar()">Cancelar</button>
           }

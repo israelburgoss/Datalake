@@ -125,6 +125,45 @@ with tempfile.TemporaryDirectory() as temporal:
     assert "antes del error" in texto
     assert "ValueError: boom" in texto
 
+    # --- Reanudación manual --------------------------------------------------
+    intentos = {"n": 0}
+
+    def intermitente(ctx, parametros):
+        intentos["n"] += 1
+        if intentos["n"] == 1:
+            ctx.progreso(1, 2, "clave")
+            (ctx.salida / "parcial.xlsx").write_bytes(b"parcial")
+            ctx.log("caido")
+            raise ValueError("vpn caida")
+        ctx.progreso(2, 2, "clave")
+        (ctx.salida / "final.xlsx").write_bytes(b"final")
+        ctx.log("terminado")
+
+    motor.registrar("intermitente", intermitente, reanudable=True)
+    creado = motor.crear("intermitente", {})
+    assert esperar(motor, creado["id"])["estado"] == "fallido"
+    reanudado = motor.reanudar(creado["id"])
+    assert reanudado["estado"] == "pendiente"
+    assert reanudado["error"] is None
+    assert reanudado["terminado_en"] is None
+    assert esperar(motor, creado["id"])["estado"] == "completado"
+    assert motor.detalle(creado["id"])["progreso"]["actual"] == 2
+    texto = "\n".join(motor.leer_log(creado["id"], 0)[0])
+    assert "Reanudado manualmente" in texto
+    assert sorted(a["nombre"] for a in motor.archivos(creado["id"])) == [
+        "final.xlsx", "parcial.xlsx",
+    ]
+
+    motor.registrar("no-reanudable", basico)
+    creado = motor.crear("no-reanudable", {"valor": "x"})
+    esperar(motor, creado["id"])
+    try:
+        motor.reanudar(creado["id"])
+    except TrabajoInvalido:
+        pass
+    else:
+        raise AssertionError("Un tipo no reanudable no debía reanudarse")
+
     # --- Tipo inválido -------------------------------------------------------
     try:
         motor.crear("no-existe", {})
@@ -198,6 +237,49 @@ with tempfile.TemporaryDirectory() as temporal:
     descarga = cliente.get(f"/api/trabajos/{id_api}/descarga")
     assert descarga.status_code == 200
     assert descarga.content == b"datos"
+
+    # Reanudado por API.
+    motor2 = MotorTrabajos(Path(temporal) / "api_reanudar", max_ligeros=1, max_pesados=1, ttl_horas=24)
+    intentos_api = {"n": 0}
+
+    def intermitente_api(ctx, parametros):
+        intentos_api["n"] += 1
+        if intentos_api["n"] == 1:
+            raise ValueError("vpn caida")
+        ctx.resumen({"ok": 1})
+
+    motor2.registrar("intermitente", intermitente_api, reanudable=True)
+    motor2.registrar("basico", basico)
+    app.state.motor = motor2
+    cliente2 = TestClient(app)
+    creado = cliente2.post("/api/trabajos", json={"tipo": "intermitente"}).json()["id"]
+    limite = time.time() + 5
+    detalle = None
+    while time.time() < limite:
+        detalle = cliente2.get(f"/api/trabajos/{creado}").json()
+        if detalle["estado"] in TERMINALES:
+            break
+        time.sleep(0.02)
+    assert detalle["estado"] == "fallido"
+    reanudado = cliente2.post(f"/api/trabajos/{creado}/reanudar")
+    assert reanudado.status_code == 200
+    assert reanudado.json()["estado"] == "pendiente"
+    limite = time.time() + 5
+    while time.time() < limite:
+        detalle = cliente2.get(f"/api/trabajos/{creado}").json()
+        if detalle["estado"] == "completado":
+            break
+        time.sleep(0.02)
+    assert detalle["estado"] == "completado"
+    assert detalle["resumen"] == {"ok": 1}
+
+    creado = cliente2.post("/api/trabajos", json={"tipo": "basico", "parametros": {"valor": "x"}}).json()["id"]
+    esperar(motor2, creado)
+    assert cliente2.post(f"/api/trabajos/{creado}/reanudar").status_code == 400
+    assert cliente2.post("/api/trabajos/no-existe/reanudar").status_code == 404
+
+    app.state.motor = motor
+    cliente = TestClient(app)
 
     assert cliente.post("/api/trabajos", json={"tipo": "no-existe"}).status_code == 400
     assert cliente.get("/api/trabajos/no-existe").status_code == 404

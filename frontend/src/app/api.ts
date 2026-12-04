@@ -95,6 +95,10 @@ export class Api {
     return this.http.post<Trabajo>(`${this.base}/${id}/cancelar`, {});
   }
 
+  reanudar(id: string): Observable<Trabajo> {
+    return this.http.post<Trabajo>(`${this.base}/${id}/reanudar`, {});
+  }
+
   urlDescarga(id: string): string {
     return `${this.base}/${id}/descarga`;
   }

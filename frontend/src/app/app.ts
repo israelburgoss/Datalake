@@ -193,6 +193,24 @@ export class App implements OnDestroy {
     });
   }
 
+  reanudar(): void {
+    const trabajo = this.trabajo();
+    if (!trabajo || !this.puedeReanudar(trabajo)) {
+      return;
+    }
+    this.api.reanudar(trabajo.id).subscribe({
+      next: (actual) => {
+        this.abrir(actual);
+        this.recargarRecientes();
+      },
+      error: (error) => this.mostrarError(error),
+    });
+  }
+
+  puedeReanudar(trabajo: Trabajo): boolean {
+    return trabajo.tipo === 'completo' && ['fallido', 'cancelado'].includes(trabajo.estado);
+  }
+
   porcentaje(): number {
     const progreso = this.trabajo()?.progreso;
     if (!progreso?.total) {

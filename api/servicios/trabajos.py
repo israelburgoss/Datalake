@@ -262,6 +262,26 @@ class MotorTrabajos:
             self._escribir(id_trabajo, datos)
             return datos
 
+    def reanudar(self, id_trabajo: str) -> dict:
+        with self._lock:
+            datos = self._leer(id_trabajo)
+            ejecutor = self._ejecutores.get(datos.get("tipo"))
+            if not ejecutor or not ejecutor[2]:
+                raise TrabajoInvalido("Este trabajo no se puede reanudar")
+            if datos.get("estado") not in {"fallido", "cancelado"}:
+                raise TrabajoInvalido("Solo se puede reanudar un trabajo fallido o cancelado")
+
+            datos.update(
+                estado="pendiente",
+                iniciado_en=None,
+                terminado_en=None,
+                error=None,
+            )
+            self._escribir(id_trabajo, datos)
+            self._agregar_log(id_trabajo, "Reanudado manualmente")
+            self._encolar(id_trabajo, datos["tipo"], datos.get("parametros") or {})
+            return datos
+
     def limpiar_antiguos(self) -> None:
         if self.ttl_horas <= 0:
             return
