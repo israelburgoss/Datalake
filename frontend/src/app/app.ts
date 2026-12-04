@@ -165,9 +165,7 @@ export class App implements OnDestroy {
   abrir(trabajo: Trabajo): void {
     if (this.trabajo()?.id === trabajo.id) {
       this.trabajo.set(trabajo);
-      if (TERMINALES.has(trabajo.estado)) {
-        this.cargarArchivos(trabajo.id);
-      }
+      this.cargarArchivos(trabajo.id);
       return;
     }
     this.trabajo.set(trabajo);
@@ -176,9 +174,7 @@ export class App implements OnDestroy {
     this.error.set('');
     this.desde = 0;
     this.cargarLog(trabajo.id);
-    if (TERMINALES.has(trabajo.estado)) {
-      this.cargarArchivos(trabajo.id);
-    }
+    this.cargarArchivos(trabajo.id);
   }
 
   cancelar(): void {
@@ -259,7 +255,8 @@ export class App implements OnDestroy {
 
     this.api.detalle(trabajo.id).subscribe({
       next: (actual) => {
-        if (this.trabajo()?.id !== actual.id) {
+        const anterior = this.trabajo();
+        if (anterior?.id !== actual.id) {
           return;
         }
         this.trabajo.set(actual);
@@ -267,6 +264,8 @@ export class App implements OnDestroy {
         if (TERMINALES.has(actual.estado)) {
           this.cargarArchivos(actual.id);
           this.recargarRecientes();
+        } else if (actual.progreso.actual !== anterior.progreso.actual) {
+          this.cargarArchivos(actual.id);
         }
       },
       error: () => {
