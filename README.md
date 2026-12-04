@@ -180,7 +180,7 @@ Puntos importantes:
 - `with (nolock)`: lectura sin bloqueo; puede ver datos no confirmados.
 - `ESTADO = 'A'`: solo comprobantes activos.
 - `ENVIADO_DATALAKE` en `0` o `NULL`: es la condición que define "pendiente".
-- La conexión se abre con `readonly=True` y se cierra en un `finally`.
+- La conexión se abre con `readonly=True`, activa `SET ARITHABORT ON` y se cierra en un `finally`.
 - `src/config.py` solo permite conectarse al nombre de base definido en `SQL_DATABASE`.
 
 Aunque la consulta trae `ID_SUSCRIPTOR` y `COMPANIA`, `main.py` solo usa `CLAVE_ACCESO`.
@@ -313,6 +313,7 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 | `scripts/verificar_archivo.py` | Verifica el modo archivo con `.txt`, `.xlsx`, límites y API. |
 | `scripts/verificar_suscriptor.py` | Verifica el modo suscriptor: meses, rango, cancelación y API. |
 | `scripts/verificar_completo.py` | Verifica el modo completo, la cola pesada y la reanudación. |
+| `scripts/verificar_base_datos.py` | Verifica que la conexión activa `ARITHABORT ON` en modo solo lectura. |
 | `scripts/verificar_frontend.py` | Compila Angular y verifica que FastAPI publica la pantalla. |
 | `scripts/ejecutar_datalake_nocturno.ps1` | Script que ejecuta `main.py --modo-nocturno` y escribe el log global. |
 | `scripts/instalar_tarea_nocturna.ps1` | Crea o actualiza la tarea `Datalake-Nocturna`. |
@@ -646,7 +647,7 @@ Procesa **los 118 suscriptores activos** de `src/suscriptores.py` por **todos lo
 La consulta de pendientes (`src.base_datos.obtener_claves_pendientes`) no cambia: se sigue ejecutando un día a la vez por cada suscriptor y mes.
 
 - Genera un libro por suscriptor: `salida/Suscriptor {id}.xlsx`, con una hoja por mes. Es el mismo resultado que `scripts/consolidar_excels.py`, pero directo.
-- Log por suscriptor y resumen de cada mes; no escribe una línea por clave.
+- Log por suscriptor, por mes y por día consultado, y resumen de cada mes; no escribe una línea por clave.
 - Progreso en unidades `suscriptores`.
 - Guarda el avance en `progreso.json` dentro de la carpeta del trabajo (suscriptores terminados, total y resumen) y lo escribe de forma atómica.
 
@@ -665,7 +666,7 @@ Reanudación:
 La pantalla:
 
 - Formularios de los tres modos; los años y meses salen de `GET /api/trabajos/opciones`.
-- Trabajo activo: estado, progreso, resumen por estado, archivos generados y descarga (`.xlsx` o `.zip`).
+- Trabajo activo: estado, progreso, resumen por estado, archivos generados y descarga (`.xlsx` o `.zip`). El completo muestra los libros parciales a medida que termina cada suscriptor, sin esperar al final.
 - Log de solo lectura en un recuadro tipo terminal; consulta `GET /api/trabajos/{id}/log?desde=N` cada 1,5 s y solo pide las líneas nuevas.
 - Botón Cancelar mientras el trabajo no terminó.
 - Lista de trabajos recientes; al elegir uno se retoma su log y su descarga.
