@@ -82,6 +82,7 @@ def ejecutar(ctx: ContextoTrabajo, parametros: dict) -> dict:
         for mes in meses:
             if ctx.cancelado():
                 break
+            ctx.log(f"Mes {MESES[mes - 1]}")
             resultados = analisis.procesar_suscriptor_mes(
                 id_suscriptor,
                 mes,
@@ -90,6 +91,9 @@ def ejecutar(ctx: ContextoTrabajo, parametros: dict) -> dict:
                 base_datos=SQL_DATABASE,
                 buscar=existe_comprobante,
                 buscar_firmado=existe_comprobante_firmado,
+                mostrar_encabezado=lambda dia, mes_actual, anio_actual: ctx.log(
+                    f"Día {dia:02d}/{mes_actual:02d}/{anio_actual}"
+                ),
                 debe_continuar=lambda: not ctx.cancelado(),
             )
             if ctx.cancelado():

@@ -105,6 +105,8 @@ with tempfile.TemporaryDirectory() as temporal:
     texto = "\n".join(motor.leer_log(creado["id"], 0)[0])
     assert f"Completo | {anio} | Enero a Diciembre | 2 suscriptores" in texto
     assert "Suscriptor 40" in texto and "Suscriptor 41" in texto
+    assert "Mes Enero" in texto
+    assert f"Día 01/01/{anio}" in texto
     assert "Enero: OK 1" in texto
 
     progreso = json.loads(
