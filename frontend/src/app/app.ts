@@ -3,6 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import {
   Component,
   ElementRef,
+  HostListener,
   OnDestroy,
   inject,
   signal,
@@ -11,7 +12,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { Observable } from 'rxjs';
 
-import { Api, ArchivoInfo, Opciones, Trabajo } from './api';
+import { Api, ArchivoInfo, Opciones, ResumenSuscriptores, Trabajo } from './api';
 
 const MESES = [
   'Enero',
@@ -59,6 +60,9 @@ export class App implements OnDestroy {
   readonly recientes = signal<Trabajo[]>([]);
   readonly error = signal('');
   readonly enviando = signal(false);
+  readonly detallePorSuscriptor = signal<ResumenSuscriptores | null>(null);
+  readonly mostrarResumen = signal(false);
+  readonly cargandoResumen = signal(false);
 
   idSuscriptor = '';
   anioSuscriptor = new Date().getFullYear();
@@ -209,6 +213,62 @@ export class App implements OnDestroy {
 
   puedeReanudar(trabajo: Trabajo): boolean {
     return trabajo.tipo === 'completo' && ['fallido', 'cancelado'].includes(trabajo.estado);
+  }
+
+  abrirResumen(trabajo: Trabajo): void {
+    if (trabajo.tipo !== 'completo') {
+      return;
+    }
+    this.mostrarResumen.set(true);
+    this.cargandoResumen.set(true);
+    this.api.resumenSuscriptores(trabajo.id).subscribe({
+      next: (datos) => {
+        this.detallePorSuscriptor.set(datos);
+        this.cargandoResumen.set(false);
+      },
+      error: (error) => {
+        this.cargandoResumen.set(false);
+        this.mostrarError(error);
+      },
+    });
+  }
+
+  cerrarResumen(): void {
+    this.mostrarResumen.set(false);
+  }
+
+  @HostListener('document:keydown.escape')
+  cerrarConEscape(): void {
+    this.cerrarResumen();
+  }
+
+  estadosResumen(): string[] {
+    return ['OK', 'OK-FIRMADO', 'NOT FOUND'];
+  }
+
+  filasResumen(): { id: string; conteo: Record<string, number>; total: number }[] {
+    const datos = this.detallePorSuscriptor()?.por_suscriptor ?? {};
+    return Object.entries(datos)
+      .map(([id, conteo]) => ({
+        id,
+        conteo,
+        total: Object.values(conteo).reduce((suma, cantidad) => suma + cantidad, 0),
+      }))
+      .sort((a, b) => Number(a.id) - Number(b.id));
+  }
+
+  totalResumen(): Record<string, number> {
+    const totales: Record<string, number> = {};
+    for (const fila of this.filasResumen()) {
+      for (const [estado, cantidad] of Object.entries(fila.conteo)) {
+        totales[estado] = (totales[estado] ?? 0) + cantidad;
+      }
+    }
+    return totales;
+  }
+
+  totalGeneralResumen(): number {
+    return Object.values(this.totalResumen()).reduce((suma, cantidad) => suma + cantidad, 0);
   }
 
   porcentaje(): number {

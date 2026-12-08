@@ -232,6 +232,24 @@ class MotorTrabajos:
                     })
             return archivos
 
+    def resumen_suscriptores(self, id_trabajo: str) -> dict:
+        """Conteo por suscriptor guardado en `progreso.json`; vacío si no existe."""
+        with self._lock:
+            self._leer(id_trabajo)
+            ruta = self._carpeta(id_trabajo) / "progreso.json"
+            try:
+                datos = json.loads(ruta.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return {"por_suscriptor": {}}
+
+        por_suscriptor = {}
+        for clave, valor in dict(datos.get("por_suscriptor", {})).items():
+            if isinstance(valor, dict):
+                por_suscriptor[str(clave)] = {
+                    str(estado): int(cantidad) for estado, cantidad in valor.items()
+                }
+        return {"por_suscriptor": por_suscriptor}
+
     def preparar_descarga(self, id_trabajo: str) -> tuple[Path, str]:
         """Devuelve el archivo a descargar: el Excel único o un ZIP con todos."""
         with self._lock:

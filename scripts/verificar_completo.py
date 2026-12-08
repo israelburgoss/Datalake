@@ -87,6 +87,10 @@ with tempfile.TemporaryDirectory() as temporal:
     assert datos["resultado"]["suscriptores"] == 2
     assert datos["resultado"]["total"] == 24
     assert datos["resultado"]["resumen"] == {"OK": 24}
+    assert datos["resultado"]["por_suscriptor"] == {
+        "40": {"OK": 12},
+        "41": {"OK": 12},
+    }
     assert datos["resultado"]["archivos"] == ["Suscriptor 40.xlsx", "Suscriptor 41.xlsx"]
 
     assert [a["nombre"] for a in motor.archivos(creado["id"])] == [
@@ -112,7 +116,12 @@ with tempfile.TemporaryDirectory() as temporal:
     progreso = json.loads(
         (base / creado["id"] / "progreso.json").read_text(encoding="utf-8")
     )
-    assert progreso == {"completados": ["40", "41"], "total": 24, "resumen": {"OK": 24}}
+    assert progreso == {
+        "completados": ["40", "41"],
+        "total": 24,
+        "resumen": {"OK": 24},
+        "por_suscriptor": {"40": {"OK": 12}, "41": {"OK": 12}},
+    }
 
     ruta, nombre = motor.preparar_descarga(creado["id"])
     assert nombre.endswith(".zip")
@@ -147,6 +156,7 @@ with tempfile.TemporaryDirectory() as temporal:
     )
     assert progreso_2["completados"] == ["40"]
     assert progreso_2["total"] == 12
+    assert progreso_2["por_suscriptor"] == {"40": {"OK": 12}}
 
     motor.detener(esperar=True)
 
@@ -188,6 +198,10 @@ with tempfile.TemporaryDirectory() as temporal:
     assert datos["resultado"]["suscriptores"] == 2
     assert datos["resultado"]["total"] == 24
     assert datos["resultado"]["resumen"] == {"OK": 24}
+    assert datos["resultado"]["por_suscriptor"] == {
+        "40": {"OK": 12},
+        "41": {"OK": 12},
+    }
     assert datos["resultado"]["archivos"] == ["Suscriptor 40.xlsx", "Suscriptor 41.xlsx"]
     assert procesados == ["41"]
 

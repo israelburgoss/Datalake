@@ -285,6 +285,27 @@ with tempfile.TemporaryDirectory() as temporal:
     assert cliente.get("/api/trabajos/no-existe").status_code == 404
     assert cliente.get("/api/trabajos/../trabajo.json").status_code == 404
 
+    # --- Resumen por suscriptor ---------------------------------------------
+    (base / id_api / "progreso.json").write_text(
+        json.dumps({
+            "por_suscriptor": {"5": {"OK": 2, "NOT FOUND": 1}, "6": {"OK": 1}},
+        }),
+        encoding="utf-8",
+    )
+    esperado = {"por_suscriptor": {"5": {"OK": 2, "NOT FOUND": 1}, "6": {"OK": 1}}}
+    assert motor.resumen_suscriptores(id_api) == esperado
+    respuesta = cliente.get(f"/api/trabajos/{id_api}/resumen-suscriptores")
+    assert respuesta.status_code == 200
+    assert respuesta.json() == esperado
+    assert cliente.get("/api/trabajos/no-existe/resumen-suscriptores").status_code == 404
+
+    sin_detalle = motor.crear("basico", {"valor": "sin-detalle"})["id"]
+    esperar(motor, sin_detalle)
+    assert motor.resumen_suscriptores(sin_detalle) == {"por_suscriptor": {}}
+    assert cliente.get(f"/api/trabajos/{sin_detalle}/resumen-suscriptores").json() == {
+        "por_suscriptor": {}
+    }
+
     motor.detener()
 
 print("Verificación de trabajos OK")

@@ -30,12 +30,18 @@ def _leer_progreso(ruta: Path) -> dict:
     try:
         datos = json.loads(ruta.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {"completados": [], "total": 0, "resumen": {}}
+        return {"completados": [], "total": 0, "resumen": {}, "por_suscriptor": {}}
+
+    por_suscriptor = {}
+    for clave, valor in dict(datos.get("por_suscriptor", {})).items():
+        if isinstance(valor, dict):
+            por_suscriptor[str(clave)] = {str(k): int(v) for k, v in valor.items()}
 
     return {
         "completados": [str(item) for item in datos.get("completados", [])],
         "total": int(datos.get("total", 0)),
         "resumen": dict(datos.get("resumen", {})),
+        "por_suscriptor": por_suscriptor,
     }
 
 
@@ -55,6 +61,16 @@ def _detalle(resultados: list[dict]) -> str:
     return ", ".join(f"{estado} {cantidad}" for estado, cantidad in conteo.items()) or "sin datos"
 
 
+def _resumen_suscriptor(resultados_por_mes: list[tuple[int, list[dict]]]) -> dict[str, int]:
+    conteo: dict[str, int] = {}
+    for _, resultados in resultados_por_mes:
+        for r in resultados:
+            estado = r.get("estado")
+            if estado:
+                conteo[estado] = conteo.get(estado, 0) + 1
+    return conteo
+
+
 def ejecutar(ctx: ContextoTrabajo, parametros: dict) -> dict:
     anio, meses = preparar_parametros(parametros)
     ruta_progreso = ctx.carpeta / "progreso.json"
@@ -62,6 +78,7 @@ def ejecutar(ctx: ContextoTrabajo, parametros: dict) -> dict:
     completados = set(progreso["completados"])
     total = progreso["total"]
     resumen = progreso["resumen"]
+    por_suscriptor = progreso["por_suscriptor"]
 
     ctx.log(
         f"Completo | {anio} | {MESES[meses[0] - 1]} a {MESES[meses[-1] - 1]} | "
@@ -109,11 +126,11 @@ def ejecutar(ctx: ContextoTrabajo, parametros: dict) -> dict:
         )
         ctx.log(f"Reporte: {ruta.name}")
 
-        for _, resultados in resultados_por_mes:
-            for r in resultados:
-                if r.get("estado"):
-                    total += 1
-                    resumen[r["estado"]] = resumen.get(r["estado"], 0) + 1
+        detalle_suscriptor = _resumen_suscriptor(resultados_por_mes)
+        por_suscriptor[id_suscriptor] = detalle_suscriptor
+        for estado, cantidad in detalle_suscriptor.items():
+            total += cantidad
+            resumen[estado] = resumen.get(estado, 0) + cantidad
 
         completados.add(id_suscriptor)
         _escribir_progreso(
@@ -122,6 +139,7 @@ def ejecutar(ctx: ContextoTrabajo, parametros: dict) -> dict:
                 "completados": sorted(completados, key=int),
                 "total": total,
                 "resumen": resumen,
+                "por_suscriptor": por_suscriptor,
             },
         )
         ctx.progreso(len(completados), len(SUSCRIPTORES), "suscriptores")
@@ -135,6 +153,7 @@ def ejecutar(ctx: ContextoTrabajo, parametros: dict) -> dict:
         "meses": meses,
         "total": total,
         "resumen": resumen,
+        "por_suscriptor": por_suscriptor,
         "suscriptores": len(completados),
         "archivos": sorted(ruta.name for ruta in ctx.salida.glob("*.xlsx")),
     }

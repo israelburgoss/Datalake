@@ -32,6 +32,10 @@ export interface ArchivoInfo {
   tamano: number;
 }
 
+export interface ResumenSuscriptores {
+  por_suscriptor: Record<string, Record<string, number>>;
+}
+
 export interface OpcionAnio {
   anio: number;
   meses: number[];
@@ -72,6 +76,10 @@ export class Api {
 
   archivos(id: string): Observable<{ archivos: ArchivoInfo[] }> {
     return this.http.get<{ archivos: ArchivoInfo[] }>(`${this.base}/${id}/archivos`);
+  }
+
+  resumenSuscriptores(id: string): Observable<ResumenSuscriptores> {
+    return this.http.get<ResumenSuscriptores>(`${this.base}/${id}/resumen-suscriptores`);
   }
 
   crearArchivo(archivo: File, idSuscriptor: string | null): Observable<Trabajo> {

@@ -280,6 +280,85 @@ button.secundario {
   margin-right: 4px;
 }
 
+.resumen li.clicable {
+  cursor: pointer;
+}
+
+.resumen li.clicable:hover,
+.resumen li.clicable:focus {
+  border-color: var(--acento);
+  background: #f0f7ff;
+  outline: none;
+}
+
+.modal-fondo {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgb(11 18 32 / 55%);
+}
+
+.modal {
+  width: min(720px, 100%);
+  max-height: 85vh;
+  overflow: auto;
+  padding: 20px;
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 20px 50px rgb(11 18 32 / 35%);
+}
+
+.modal-cabecera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.modal-cabecera h2 {
+  margin: 0;
+}
+
+.tabla-resumen {
+  overflow-x: auto;
+}
+
+.tabla-resumen table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.tabla-resumen th,
+.tabla-resumen td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--borde);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.tabla-resumen th:first-child,
+.tabla-resumen td:first-child {
+  text-align: left;
+}
+
+.tabla-resumen thead th {
+  color: var(--suave);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.tabla-resumen tfoot th {
+  border-bottom: none;
+  font-weight: 700;
+}
+
 .archivos {
   flex-direction: column;
   gap: 4px;

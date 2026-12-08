@@ -196,7 +196,15 @@
       @if (resumen(t).length) {
         <ul class="resumen">
           @for (item of resumen(t); track item.estado) {
-            <li><strong>{{ item.cantidad }}</strong> {{ item.estado }}</li>
+            <li
+              [class.clicable]="t.tipo === 'completo'"
+              [attr.role]="t.tipo === 'completo' ? 'button' : null"
+              [attr.tabindex]="t.tipo === 'completo' ? 0 : null"
+              (click)="abrirResumen(t)"
+              (keydown.enter)="abrirResumen(t)"
+            >
+              <strong>{{ item.cantidad }}</strong> {{ item.estado }}
+            </li>
           }
         </ul>
       }
@@ -244,4 +252,61 @@
       <p class="vacio">Todavía no hay trabajos.</p>
     }
   </section>
+
+  @if (mostrarResumen()) {
+    <div class="modal-fondo" (click)="cerrarResumen()">
+      <section
+        class="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="titulo-resumen"
+        (click)="$event.stopPropagation()"
+      >
+        <div class="modal-cabecera">
+          <h2 id="titulo-resumen">Resumen por suscriptor</h2>
+          <button type="button" class="secundario" (click)="cerrarResumen()">Cerrar</button>
+        </div>
+
+        @if (cargandoResumen()) {
+          <p class="ayuda">Cargando…</p>
+        } @else if (filasResumen().length) {
+          <div class="tabla-resumen">
+            <table>
+              <thead>
+                <tr>
+                  <th>Suscriptor</th>
+                  @for (estado of estadosResumen(); track estado) {
+                    <th>{{ estado }}</th>
+                  }
+                  <th>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (fila of filasResumen(); track fila.id) {
+                  <tr>
+                    <td>{{ fila.id }}</td>
+                    @for (estado of estadosResumen(); track estado) {
+                      <td>{{ fila.conteo[estado] ?? 0 }}</td>
+                    }
+                    <td><strong>{{ fila.total }}</strong></td>
+                  </tr>
+                }
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th>Total</th>
+                  @for (estado of estadosResumen(); track estado) {
+                    <th>{{ totalResumen()[estado] ?? 0 }}</th>
+                  }
+                  <th>{{ totalGeneralResumen() }}</th>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        } @else {
+          <p class="ayuda">Este trabajo no tiene detalle por suscriptor.</p>
+        }
+      </section>
+    </div>
+  }
 </main>

@@ -53,3 +53,7 @@ class ArchivoInfo(BaseModel):
 
 class ArchivosRespuesta(BaseModel):
     archivos: list[ArchivoInfo]
+
+
+class ResumenSuscriptoresRespuesta(BaseModel):
+    por_suscriptor: dict[str, dict[str, int]] = Field(default_factory=dict)

@@ -12,6 +12,7 @@ from api.modelos import (
     CrearSuscriptor,
     CrearTrabajo,
     LogRespuesta,
+    ResumenSuscriptoresRespuesta,
     TrabajoRespuesta,
 )
 from api.servicios.analisis_completo import preparar_parametros as preparar_completo
@@ -175,6 +176,16 @@ def log(
 def archivos(id_trabajo: str, motor: MotorTrabajos = Depends(obtener_motor)) -> dict:
     try:
         return {"archivos": motor.archivos(id_trabajo)}
+    except TrabajoNoEncontrado as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/{id_trabajo}/resumen-suscriptores", response_model=ResumenSuscriptoresRespuesta)
+def resumen_suscriptores(
+    id_trabajo: str, motor: MotorTrabajos = Depends(obtener_motor)
+) -> dict:
+    try:
+        return motor.resumen_suscriptores(id_trabajo)
     except TrabajoNoEncontrado as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
