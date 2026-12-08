@@ -263,12 +263,58 @@
         (click)="$event.stopPropagation()"
       >
         <div class="modal-cabecera">
-          <h2 id="titulo-resumen">Resumen por suscriptor</h2>
-          <button type="button" class="secundario" (click)="cerrarResumen()">Cerrar</button>
+          @if (suscriptorAbierto()) {
+            <h2 id="titulo-resumen">Suscriptor {{ suscriptorAbierto() }}</h2>
+            <div class="modal-acciones">
+              <button type="button" class="secundario" (click)="volverResumen()">Volver</button>
+              <button type="button" class="secundario" (click)="cerrarResumen()">Cerrar</button>
+            </div>
+          } @else {
+            <h2 id="titulo-resumen">Resumen por suscriptor</h2>
+            <button type="button" class="secundario" (click)="cerrarResumen()">Cerrar</button>
+          }
         </div>
 
         @if (cargandoResumen()) {
           <p class="ayuda">Cargando…</p>
+        } @else if (suscriptorAbierto()) {
+          @if (mesesResumen().length) {
+            <div class="tabla-resumen">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Mes</th>
+                    @for (estado of estadosResumen(); track estado) {
+                      <th>{{ estado }}</th>
+                    }
+                    <th>Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (fila of mesesResumen(); track fila.mes) {
+                    <tr>
+                      <td>{{ nombreMes(fila.mes) }}</td>
+                      @for (estado of estadosResumen(); track estado) {
+                        <td>{{ fila.conteo[estado] ?? 0 }}</td>
+                      }
+                      <td><strong>{{ fila.total }}</strong></td>
+                    </tr>
+                  }
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <th>Total</th>
+                    @for (estado of estadosResumen(); track estado) {
+                      <th>{{ totalMeses()[estado] ?? 0 }}</th>
+                    }
+                    <th>{{ totalGeneralMeses() }}</th>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          } @else {
+            <p class="ayuda">Este suscriptor no tiene detalle por mes.</p>
+          }
         } @else if (filasResumen().length) {
           <div class="tabla-resumen">
             <table>
@@ -283,7 +329,13 @@
               </thead>
               <tbody>
                 @for (fila of filasResumen(); track fila.id) {
-                  <tr>
+                  <tr
+                    class="clicable"
+                    role="button"
+                    tabindex="0"
+                    (click)="abrirSuscriptor(fila.id)"
+                    (keydown.enter)="abrirSuscriptor(fila.id)"
+                  >
                     <td>{{ fila.id }}</td>
                     @for (estado of estadosResumen(); track estado) {
                       <td>{{ fila.conteo[estado] ?? 0 }}</td>

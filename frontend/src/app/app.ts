@@ -63,6 +63,7 @@ export class App implements OnDestroy {
   readonly detallePorSuscriptor = signal<ResumenSuscriptores | null>(null);
   readonly mostrarResumen = signal(false);
   readonly cargandoResumen = signal(false);
+  readonly suscriptorAbierto = signal<string | null>(null);
 
   idSuscriptor = '';
   anioSuscriptor = new Date().getFullYear();
@@ -221,6 +222,7 @@ export class App implements OnDestroy {
     }
     this.mostrarResumen.set(true);
     this.cargandoResumen.set(true);
+    this.suscriptorAbierto.set(null);
     this.api.resumenSuscriptores(trabajo.id).subscribe({
       next: (datos) => {
         this.detallePorSuscriptor.set(datos);
@@ -235,6 +237,15 @@ export class App implements OnDestroy {
 
   cerrarResumen(): void {
     this.mostrarResumen.set(false);
+    this.suscriptorAbierto.set(null);
+  }
+
+  abrirSuscriptor(id: string): void {
+    this.suscriptorAbierto.set(id);
+  }
+
+  volverResumen(): void {
+    this.suscriptorAbierto.set(null);
   }
 
   @HostListener('document:keydown.escape')
@@ -269,6 +280,36 @@ export class App implements OnDestroy {
 
   totalGeneralResumen(): number {
     return Object.values(this.totalResumen()).reduce((suma, cantidad) => suma + cantidad, 0);
+  }
+
+  mesesResumen(): { mes: string; conteo: Record<string, number>; total: number }[] {
+    const id = this.suscriptorAbierto();
+    const datos = (id ? this.detallePorSuscriptor()?.por_suscriptor_mes?.[id] : {}) ?? {};
+    return Object.entries(datos)
+      .map(([mes, conteo]) => ({
+        mes,
+        conteo,
+        total: Object.values(conteo).reduce((suma, cantidad) => suma + cantidad, 0),
+      }))
+      .sort((a, b) => Number(a.mes) - Number(b.mes));
+  }
+
+  nombreMes(mes: string): string {
+    return MESES[Number(mes) - 1] ?? mes;
+  }
+
+  totalMeses(): Record<string, number> {
+    const totales: Record<string, number> = {};
+    for (const fila of this.mesesResumen()) {
+      for (const [estado, cantidad] of Object.entries(fila.conteo)) {
+        totales[estado] = (totales[estado] ?? 0) + cantidad;
+      }
+    }
+    return totales;
+  }
+
+  totalGeneralMeses(): number {
+    return Object.values(this.totalMeses()).reduce((suma, cantidad) => suma + cantidad, 0);
   }
 
   porcentaje(): number {

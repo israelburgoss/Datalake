@@ -34,6 +34,7 @@ export interface ArchivoInfo {
 
 export interface ResumenSuscriptores {
   por_suscriptor: Record<string, Record<string, number>>;
+  por_suscriptor_mes: Record<string, Record<string, Record<string, number>>>;
 }
 
 export interface OpcionAnio {

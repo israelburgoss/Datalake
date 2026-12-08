@@ -233,14 +233,14 @@ class MotorTrabajos:
             return archivos
 
     def resumen_suscriptores(self, id_trabajo: str) -> dict:
-        """Conteo por suscriptor guardado en `progreso.json`; vacío si no existe."""
+        """Conteo por suscriptor y por mes guardado en `progreso.json`; vacío si no existe."""
         with self._lock:
             self._leer(id_trabajo)
             ruta = self._carpeta(id_trabajo) / "progreso.json"
             try:
                 datos = json.loads(ruta.read_text(encoding="utf-8"))
             except (OSError, ValueError):
-                return {"por_suscriptor": {}}
+                return {"por_suscriptor": {}, "por_suscriptor_mes": {}}
 
         por_suscriptor = {}
         for clave, valor in dict(datos.get("por_suscriptor", {})).items():
@@ -248,7 +248,17 @@ class MotorTrabajos:
                 por_suscriptor[str(clave)] = {
                     str(estado): int(cantidad) for estado, cantidad in valor.items()
                 }
-        return {"por_suscriptor": por_suscriptor}
+
+        por_suscriptor_mes = {}
+        for clave, meses in dict(datos.get("por_suscriptor_mes", {})).items():
+            if not isinstance(meses, dict):
+                continue
+            por_suscriptor_mes[str(clave)] = {
+                str(mes): {str(estado): int(cantidad) for estado, cantidad in conteo.items()}
+                for mes, conteo in meses.items()
+                if isinstance(conteo, dict)
+            }
+        return {"por_suscriptor": por_suscriptor, "por_suscriptor_mes": por_suscriptor_mes}
 
     def preparar_descarga(self, id_trabajo: str) -> tuple[Path, str]:
         """Devuelve el archivo a descargar: el Excel único o un ZIP con todos."""

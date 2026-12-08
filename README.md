@@ -579,7 +579,7 @@ GET  /api/trabajos?limite=20
 GET  /api/trabajos/{id}
 GET  /api/trabajos/{id}/log?desde=N    líneas nuevas y siguiente índice
 GET  /api/trabajos/{id}/archivos
-GET  /api/trabajos/{id}/resumen-suscriptores  conteo por suscriptor
+GET  /api/trabajos/{id}/resumen-suscriptores  conteo por suscriptor y por mes
 GET  /api/trabajos/{id}/descarga       Excel único o ZIP con todos
 POST /api/trabajos/{id}/cancelar
 POST /api/trabajos/{id}/reanudar       solo completos fallidos o cancelados
@@ -653,8 +653,8 @@ La consulta de pendientes (`src.base_datos.obtener_claves_pendientes`) no cambia
 - Genera un libro por suscriptor: `salida/Suscriptor {id}.xlsx`, con una hoja por mes. Es el mismo resultado que `scripts/consolidar_excels.py`, pero directo.
 - Log por suscriptor, por mes y por día consultado, y resumen de cada mes; no escribe una línea por clave.
 - Progreso en unidades `suscriptores`.
-- Guarda el avance en `progreso.json` dentro de la carpeta del trabajo (suscriptores terminados, total, resumen global y conteo `por_suscriptor`) y lo escribe de forma atómica.
-- El conteo por suscriptor queda también en `resultado.por_suscriptor` al terminar.
+- Guarda el avance en `progreso.json` dentro de la carpeta del trabajo (suscriptores terminados, total, resumen global, conteo `por_suscriptor` y conteo `por_suscriptor_mes`) y lo escribe de forma atómica.
+- El conteo por suscriptor y por mes queda también en `resultado.por_suscriptor` y `resultado.por_suscriptor_mes` al terminar.
 
 Reanudación:
 
@@ -672,7 +672,7 @@ La pantalla:
 
 - Formularios de los tres modos; los años y meses salen de `GET /api/trabajos/opciones`.
 - Trabajo activo: estado, progreso, resumen por estado, archivos generados y descarga (`.xlsx` o `.zip`). El completo muestra los libros parciales a medida que termina cada suscriptor, sin esperar al final.
-- En un completo, al hacer click en los conteos `OK`, `OK-FIRMADO` o `NOT FOUND` se abre una ventana emergente con el desglose por suscriptor y una fila de totales. Se cierra con **Cerrar**, click afuera o `Esc`.
+- En un completo, al hacer click en los conteos `OK`, `OK-FIRMADO` o `NOT FOUND` se abre una ventana emergente con el desglose por suscriptor y una fila de totales. Al hacer click en un suscriptor, la misma ventana muestra su desglose por mes, con **Volver** para regresar al listado. Se cierra con **Cerrar**, click afuera o `Esc`.
 - Log de solo lectura en un recuadro tipo terminal; consulta `GET /api/trabajos/{id}/log?desde=N` cada 1,5 s y solo pide las líneas nuevas.
 - Botón Cancelar mientras el trabajo no terminó.
 - Lista de trabajos recientes; al elegir uno se retoma su log y su descarga.

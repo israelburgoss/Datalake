@@ -57,3 +57,4 @@ class ArchivosRespuesta(BaseModel):
 
 class ResumenSuscriptoresRespuesta(BaseModel):
     por_suscriptor: dict[str, dict[str, int]] = Field(default_factory=dict)
+    por_suscriptor_mes: dict[str, dict[str, dict[str, int]]] = Field(default_factory=dict)

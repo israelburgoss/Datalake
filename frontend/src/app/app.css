@@ -324,6 +324,11 @@ button.secundario {
   margin: 0;
 }
 
+.modal-acciones {
+  display: flex;
+  gap: 8px;
+}
+
 .tabla-resumen {
   overflow-x: auto;
 }
@@ -352,6 +357,16 @@ button.secundario {
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.03em;
+}
+
+.tabla-resumen tbody tr.clicable {
+  cursor: pointer;
+}
+
+.tabla-resumen tbody tr.clicable:hover,
+.tabla-resumen tbody tr.clicable:focus {
+  background: #f0f7ff;
+  outline: none;
 }
 
 .tabla-resumen tfoot th {

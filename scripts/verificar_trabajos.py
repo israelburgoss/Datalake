@@ -289,10 +289,20 @@ with tempfile.TemporaryDirectory() as temporal:
     (base / id_api / "progreso.json").write_text(
         json.dumps({
             "por_suscriptor": {"5": {"OK": 2, "NOT FOUND": 1}, "6": {"OK": 1}},
+            "por_suscriptor_mes": {
+                "5": {"2": {"OK": 2, "NOT FOUND": 1}},
+                "6": {"3": {"OK": 1}},
+            },
         }),
         encoding="utf-8",
     )
-    esperado = {"por_suscriptor": {"5": {"OK": 2, "NOT FOUND": 1}, "6": {"OK": 1}}}
+    esperado = {
+        "por_suscriptor": {"5": {"OK": 2, "NOT FOUND": 1}, "6": {"OK": 1}},
+        "por_suscriptor_mes": {
+            "5": {"2": {"OK": 2, "NOT FOUND": 1}},
+            "6": {"3": {"OK": 1}},
+        },
+    }
     assert motor.resumen_suscriptores(id_api) == esperado
     respuesta = cliente.get(f"/api/trabajos/{id_api}/resumen-suscriptores")
     assert respuesta.status_code == 200
@@ -301,10 +311,9 @@ with tempfile.TemporaryDirectory() as temporal:
 
     sin_detalle = motor.crear("basico", {"valor": "sin-detalle"})["id"]
     esperar(motor, sin_detalle)
-    assert motor.resumen_suscriptores(sin_detalle) == {"por_suscriptor": {}}
-    assert cliente.get(f"/api/trabajos/{sin_detalle}/resumen-suscriptores").json() == {
-        "por_suscriptor": {}
-    }
+    vacio = {"por_suscriptor": {}, "por_suscriptor_mes": {}}
+    assert motor.resumen_suscriptores(sin_detalle) == vacio
+    assert cliente.get(f"/api/trabajos/{sin_detalle}/resumen-suscriptores").json() == vacio
 
     motor.detener()
 
