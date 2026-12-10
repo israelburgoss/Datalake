@@ -550,11 +550,20 @@ RUTA_SALIDA/Suscriptor {id}/reporte_claves_manuales_YYYYMMDD_HHMMSS.xlsx
 
 La API usa FastAPI y comparte el dominio con el CLI (`src/claves_manuales.py`, `src/analisis.py`). Están registrados cuatro modos: **archivo**, **suscriptor**, **completo** y **envío**.
 
+**Iniciar el backend.** Desde la raíz del proyecto, con `.env` completo (sección 3) y la salida de red hacia SQL y Azure:
+
 ```powershell
+# Solo la primera vez, si no existe .venv
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+# Cada vez que quieras trabajar
 .venv\Scripts\python.exe -m uvicorn api.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-- `GET /docs` abre la documentación interactiva de FastAPI.
+- Si falta alguna variable obligatoria de `.env`, el proceso no arranca y nombra la variable.
+- `GET http://127.0.0.1:8000/docs` abre la documentación interactiva y `GET /api/salud` responde `{"estado":"ok"}`.
+- `--reload` reinicia solo al guardar código, útil en desarrollo; en el servidor se omite.
 - En desarrollo, Angular usa `frontend/proxy.conf.json` para enviar `/api` a `127.0.0.1:8000`.
 - CORS habilitado solo para `http://localhost:4200` (por si se llama a la API sin proxy).
 - En el servidor Ubuntu, `WEB_HOST` y `WEB_PORT` definen la interfaz y el puerto.
