@@ -30,6 +30,13 @@
       >
         Completo
       </button>
+      <button
+        type="button"
+        [class.activo]="tipoActivo() === 'envio'"
+        (click)="tipoActivo.set('envio')"
+      >
+        Enviar XML
+      </button>
     </nav>
 
     @if (error()) {
@@ -144,6 +151,39 @@
           otro completo.
         </p>
       }
+    }
+
+    @if (tipoActivo() === 'envio') {
+      <form class="formulario" (ngSubmit)="enviarEnvio()">
+        <label class="campo">
+          <span>ID de suscriptor</span>
+          <input
+            [(ngModel)]="idEnvio"
+            name="idEnvio"
+            inputmode="numeric"
+            placeholder="Ej. 16"
+          />
+        </label>
+        <label class="campo ancho">
+          <span>Clave de acceso</span>
+          <input
+            [(ngModel)]="claveEnvio"
+            name="claveEnvio"
+            inputmode="numeric"
+            maxlength="49"
+            placeholder="49 dígitos"
+          />
+        </label>
+        <div class="acciones">
+          <button type="submit" [disabled]="enviando()">
+            {{ enviando() ? 'Enviando…' : 'Enviar XML' }}
+          </button>
+        </div>
+      </form>
+      <p class="ayuda">
+        La fecha y el tipo de documento salen de la clave. Si el XML ya existe en
+        el Data Lake, se reemplaza.
+      </p>
     }
   </section>
 

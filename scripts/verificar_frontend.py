@@ -43,6 +43,12 @@ assert "<title>Datalake</title>" in html
 for script in re.findall(r'src="([^"]+\.js)"', html):
     assert (DIST / script.lstrip("/")).is_file(), f"Falta {script}"
 
+bundle = "".join(
+    (DIST / script.lstrip("/")).read_text(encoding="utf-8")
+    for script in re.findall(r'src="([^"]+\.js)"', html)
+)
+assert "Enviar XML" in bundle
+
 proxy = json.loads((FRONTEND / "proxy.conf.json").read_text(encoding="utf-8"))
 assert proxy["/api"]["target"] == "http://127.0.0.1:8000"
 

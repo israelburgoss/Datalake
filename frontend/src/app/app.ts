@@ -35,6 +35,7 @@ const TIPOS: Record<string, string> = {
   archivo: 'Por archivo',
   suscriptor: 'Por suscriptor',
   completo: 'Completo',
+  envio: 'Enviar XML',
 };
 
 @Component({
@@ -52,7 +53,7 @@ export class App implements OnDestroy {
   private consultando = new Set<string>();
 
   readonly meses = MESES;
-  readonly tipoActivo = signal<'archivo' | 'suscriptor' | 'completo'>('archivo');
+  readonly tipoActivo = signal<'archivo' | 'suscriptor' | 'completo' | 'envio'>('archivo');
   readonly opciones = signal<Opciones | null>(null);
   readonly trabajo = signal<Trabajo | null>(null);
   readonly lineas = signal<string[]>([]);
@@ -72,6 +73,8 @@ export class App implements OnDestroy {
   anioCompleto = new Date().getFullYear();
   archivo: File | null = null;
   idArchivo = '';
+  idEnvio = '';
+  claveEnvio = '';
 
   constructor() {
     this.api.opciones().subscribe({
@@ -165,6 +168,22 @@ export class App implements OnDestroy {
 
   enviarCompleto(): void {
     this.crear(this.api.crearCompleto(this.anioCompleto));
+  }
+
+  enviarEnvio(): void {
+    const id = this.idEnvio.trim();
+    const clave = this.claveEnvio.trim();
+    if (!id) {
+      this.error.set('Ingresá el ID del suscriptor.');
+      return;
+    }
+    if (!/^\d{49}$/.test(clave)) {
+      this.error.set('La clave debe tener 49 dígitos.');
+      return;
+    }
+    this.crear(this.api.crearEnvio({ id_suscriptor: id, clave }), () => {
+      this.claveEnvio = '';
+    });
   }
 
   abrir(trabajo: Trabajo): void {

@@ -54,6 +54,11 @@ export interface Suscriptor {
   mes_hasta: number;
 }
 
+export interface Envio {
+  id_suscriptor: string;
+  clave: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class Api {
   private http = inject(HttpClient);
@@ -98,6 +103,10 @@ export class Api {
 
   crearCompleto(anio: number): Observable<Trabajo> {
     return this.http.post<Trabajo>(`${this.base}/completo`, { anio });
+  }
+
+  crearEnvio(datos: Envio): Observable<Trabajo> {
+    return this.http.post<Trabajo>(`${this.base}/envio`, datos);
   }
 
   cancelar(id: string): Observable<Trabajo> {
