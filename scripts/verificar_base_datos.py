@@ -23,25 +23,33 @@ from src.config import SQL_DATABASE
 
 
 class CursorFalso:
-    def __init__(self):
+    def __init__(self, descripcion=(), filas=()):
         self.sentencias = []
+        self.parametros = []
+        self.description = descripcion
+        self.filas = list(filas)
 
     def execute(self, sql, *parametros):
         self.sentencias.append(sql)
+        self.parametros.append(parametros)
+
+    def fetchone(self):
+        return self.filas.pop(0) if self.filas else None
 
     def close(self):
         pass
 
 
 class ConexionFalsa:
-    def __init__(self):
-        self.cursor_falso = CursorFalso()
+    def __init__(self, cursor_falso=None):
+        self.cursor_falso = cursor_falso or CursorFalso()
+        self.cerrada = False
 
     def cursor(self):
         return self.cursor_falso
 
     def close(self):
-        pass
+        self.cerrada = True
 
 
 conexion = ConexionFalsa()
@@ -52,5 +60,44 @@ assert devuelta is conexion
 assert conexion.cursor_falso.sentencias == ["SET ARITHABORT ON"]
 assert conectar.call_args.args[0] == base_datos.cadena_conexion(SQL_DATABASE)
 assert conectar.call_args.kwargs.get("readonly") is True
+
+# --- Fase 3: consulta del comprobante a enviar ---
+from datetime import datetime
+
+clave = "0912202607099037901700120010042013511570000000111"
+fila = (clave, "0990017514001", datetime(2026, 12, 9))
+
+cursor = CursorFalso(
+    descripcion=[("CLAVE_ACCESO",), ("RUC_DESTINATARIO",), ("FECHA_EMISION",)],
+    filas=[fila],
+)
+conexion = ConexionFalsa(cursor)
+with patch.object(base_datos, "conectarbase", return_value=conexion) as conectar:
+    comprobante = base_datos.obtener_comprobante_envio("16", clave, SQL_DATABASE)
+
+assert comprobante == {
+    "CLAVE_ACCESO": clave,
+    "RUC_DESTINATARIO": "0990017514001",
+    "FECHA_EMISION": datetime(2026, 12, 9),
+}
+assert conectar.call_args.args == (SQL_DATABASE,)
+assert cursor.sentencias == [base_datos.CONSULTA_ENVIO]
+assert cursor.parametros == [("16", clave)]
+assert conexion.cerrada
+
+# Filtra por el origen, el estado y el suscriptor de los datos del comprobante.
+assert "ORIGEN_INI = 'SRI'" in base_datos.CONSULTA_ENVIO
+assert "ESTADO = 'VAS'" in base_datos.CONSULTA_ENVIO
+assert "GDC.ID_SUSCRIPTOR = ?" in base_datos.CONSULTA_ENVIO
+assert "FE_COMPROBANTES_PROVEEDOR" in base_datos.CONSULTA_ENVIO
+
+# La consulta de pendientes no se toca.
+assert "FE_COMPROBANTES_PROC_IND" in base_datos.CONSULTA_PENDIENTES
+assert "ENVIADO_DATALAKE" in base_datos.CONSULTA_PENDIENTES
+
+# Sin fila, devuelve None.
+cursor = CursorFalso(descripcion=[("CLAVE_ACCESO",)], filas=[])
+with patch.object(base_datos, "conectarbase", return_value=ConexionFalsa(cursor)):
+    assert base_datos.obtener_comprobante_envio("16", clave, SQL_DATABASE) is None
 
 print("Verificación de conexión SQL OK")
