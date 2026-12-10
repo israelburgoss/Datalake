@@ -36,6 +36,10 @@ class CursorFalso:
     def fetchone(self):
         return self.filas.pop(0) if self.filas else None
 
+    def fetchall(self):
+        filas, self.filas = self.filas, []
+        return filas
+
     def close(self):
         pass
 
@@ -99,5 +103,38 @@ assert "ENVIADO_DATALAKE" in base_datos.CONSULTA_PENDIENTES
 cursor = CursorFalso(descripcion=[("CLAVE_ACCESO",)], filas=[])
 with patch.object(base_datos, "conectarbase", return_value=ConexionFalsa(cursor)):
     assert base_datos.obtener_comprobante_envio("16", clave, SQL_DATABASE) is None
+
+# --- Rango de días: todas las claves VAS del suscriptor ---
+otra = "0912202607099037901700120010042013516420000000116"
+cursor = CursorFalso(
+    descripcion=[("CLAVE_ACCESO",), ("RUC_DESTINATARIO",), ("FECHA_EMISION",)],
+    filas=[fila, (otra, "0990017514001", datetime(2026, 12, 9))],
+)
+conexion = ConexionFalsa(cursor)
+with patch.object(base_datos, "conectarbase", return_value=conexion) as conectar:
+    comprobantes = base_datos.obtener_comprobantes_envio(
+        "16", "2026-12-09", "2026-12-09", SQL_DATABASE
+    )
+
+assert [c["CLAVE_ACCESO"] for c in comprobantes] == [clave, otra]
+assert all(c["RUC_DESTINATARIO"] == "0990017514001" for c in comprobantes)
+assert conectar.call_args.args == (SQL_DATABASE,)
+assert cursor.sentencias == [base_datos.CONSULTA_ENVIO_RANGO]
+assert cursor.parametros == [("16", "2026-12-09", "2026-12-09")]
+assert conexion.cerrada
+
+# El rango incluye el día completo y no lleva TOP.
+assert "TOP" not in base_datos.CONSULTA_ENVIO_RANGO
+assert "SFCP.FECHA_EMISION >= ?" in base_datos.CONSULTA_ENVIO_RANGO
+assert "SFCP.FECHA_EMISION < DATEADD(day, 1, ?)" in base_datos.CONSULTA_ENVIO_RANGO
+assert "ORIGEN_INI = 'SRI'" in base_datos.CONSULTA_ENVIO_RANGO
+assert "ESTADO = 'VAS'" in base_datos.CONSULTA_ENVIO_RANGO
+
+# Un rango sin comprobantes devuelve una lista vacía.
+cursor = CursorFalso(descripcion=[("CLAVE_ACCESO",)], filas=[])
+with patch.object(base_datos, "conectarbase", return_value=ConexionFalsa(cursor)):
+    assert base_datos.obtener_comprobantes_envio(
+        "16", "2026-12-01", "2026-12-31", SQL_DATABASE
+    ) == []
 
 print("Verificación de conexión SQL OK")
