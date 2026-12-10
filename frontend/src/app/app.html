@@ -164,25 +164,66 @@
             placeholder="Ej. 16"
           />
         </label>
-        <label class="campo ancho">
-          <span>Clave de acceso</span>
-          <input
-            [(ngModel)]="claveEnvio"
-            name="claveEnvio"
-            inputmode="numeric"
-            maxlength="49"
-            placeholder="49 dígitos"
-          />
-        </label>
+
+        <div class="pestanas">
+          <button
+            type="button"
+            [class.activo]="modoEnvio() === 'clave'"
+            (click)="modoEnvio.set('clave')"
+          >
+            Por clave
+          </button>
+          <button
+            type="button"
+            [class.activo]="modoEnvio() === 'rango'"
+            (click)="modoEnvio.set('rango')"
+          >
+            Por rango de días
+          </button>
+        </div>
+
+        @if (modoEnvio() === 'clave') {
+          <label class="campo ancho">
+            <span>Clave de acceso</span>
+            <input
+              [(ngModel)]="claveEnvio"
+              name="claveEnvio"
+              inputmode="numeric"
+              maxlength="49"
+              placeholder="49 dígitos"
+            />
+          </label>
+        } @else {
+          <label class="campo">
+            <span>Desde</span>
+            <input type="date" [(ngModel)]="desdeEnvio" name="desdeEnvio" />
+          </label>
+          <label class="campo">
+            <span>Hasta</span>
+            <input type="date" [(ngModel)]="hastaEnvio" name="hastaEnvio" />
+          </label>
+        }
+
         <div class="acciones">
           <button type="submit" [disabled]="enviando()">
-            {{ enviando() ? 'Enviando…' : 'Enviar XML' }}
+            {{
+              enviando()
+                ? 'Enviando…'
+                : modoEnvio() === 'clave'
+                  ? 'Enviar XML'
+                  : 'Enviar rango'
+            }}
           </button>
         </div>
       </form>
       <p class="ayuda">
-        La fecha y el tipo de documento salen de la clave. Si el XML ya existe en
-        el Data Lake, se reemplaza.
+        @if (modoEnvio() === 'clave') {
+          La fecha y el tipo de documento salen de la clave. Si el XML ya existe
+          en el Data Lake, se reemplaza.
+        } @else {
+          Se envían todos los comprobantes VAS del suscriptor en el rango, de a
+          uno. Los XML existentes se reemplazan.
+        }
       </p>
     }
   </section>

@@ -56,7 +56,9 @@ export interface Suscriptor {
 
 export interface Envio {
   id_suscriptor: string;
-  clave: string;
+  clave?: string;
+  desde?: string;
+  hasta?: string;
 }
 
 @Injectable({ providedIn: 'root' })

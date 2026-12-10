@@ -48,6 +48,7 @@ bundle = "".join(
     for script in re.findall(r'src="([^"]+\.js)"', html)
 )
 assert "Enviar XML" in bundle
+assert "Por rango" in bundle
 
 proxy = json.loads((FRONTEND / "proxy.conf.json").read_text(encoding="utf-8"))
 assert proxy["/api"]["target"] == "http://127.0.0.1:8000"

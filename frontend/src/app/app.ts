@@ -31,6 +31,13 @@ const MESES = [
 
 const TERMINALES = new Set(['completado', 'fallido', 'cancelado']);
 
+function hoyIso(): string {
+  const ahora = new Date();
+  const mes = String(ahora.getMonth() + 1).padStart(2, '0');
+  const dia = String(ahora.getDate()).padStart(2, '0');
+  return `${ahora.getFullYear()}-${mes}-${dia}`;
+}
+
 const TIPOS: Record<string, string> = {
   archivo: 'Por archivo',
   suscriptor: 'Por suscriptor',
@@ -54,6 +61,7 @@ export class App implements OnDestroy {
 
   readonly meses = MESES;
   readonly tipoActivo = signal<'archivo' | 'suscriptor' | 'completo' | 'envio'>('archivo');
+  readonly modoEnvio = signal<'clave' | 'rango'>('clave');
   readonly opciones = signal<Opciones | null>(null);
   readonly trabajo = signal<Trabajo | null>(null);
   readonly lineas = signal<string[]>([]);
@@ -75,6 +83,8 @@ export class App implements OnDestroy {
   idArchivo = '';
   idEnvio = '';
   claveEnvio = '';
+  desdeEnvio = hoyIso();
+  hastaEnvio = hoyIso();
 
   constructor() {
     this.api.opciones().subscribe({
@@ -172,18 +182,42 @@ export class App implements OnDestroy {
 
   enviarEnvio(): void {
     const id = this.idEnvio.trim();
-    const clave = this.claveEnvio.trim();
     if (!id) {
       this.error.set('Ingresá el ID del suscriptor.');
       return;
     }
-    if (!/^\d{49}$/.test(clave)) {
-      this.error.set('La clave debe tener 49 dígitos.');
+
+    if (this.modoEnvio() === 'clave') {
+      const clave = this.claveEnvio.trim();
+      if (!/^\d{49}$/.test(clave)) {
+        this.error.set('La clave debe tener 49 dígitos.');
+        return;
+      }
+      this.crear(this.api.crearEnvio({ id_suscriptor: id, clave }), () => {
+        this.claveEnvio = '';
+      });
       return;
     }
-    this.crear(this.api.crearEnvio({ id_suscriptor: id, clave }), () => {
-      this.claveEnvio = '';
-    });
+
+    if (!this.desdeEnvio || !this.hastaEnvio) {
+      this.error.set('Elegí las fechas desde y hasta.');
+      return;
+    }
+    if (this.desdeEnvio > this.hastaEnvio) {
+      this.error.set('La fecha desde no puede ser mayor que la hasta.');
+      return;
+    }
+    const aviso = `¿Enviar todos los XML VAS entre ${this.desdeEnvio} y ${this.hastaEnvio}? Se reemplazan los que ya existan.`;
+    if (!confirm(aviso)) {
+      return;
+    }
+    this.crear(
+      this.api.crearEnvio({
+        id_suscriptor: id,
+        desde: this.desdeEnvio,
+        hasta: this.hastaEnvio,
+      }),
+    );
   }
 
   abrir(trabajo: Trabajo): void {

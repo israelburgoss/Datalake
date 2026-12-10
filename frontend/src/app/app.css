@@ -96,6 +96,11 @@ main {
   gap: 14px;
 }
 
+.formulario .pestanas {
+  flex-basis: 100%;
+  margin-bottom: 0;
+}
+
 .campo {
   display: grid;
   gap: 5px;
