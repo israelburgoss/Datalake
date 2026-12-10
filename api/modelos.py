@@ -23,7 +23,9 @@ class CrearCompleto(BaseModel):
 
 class CrearEnvio(BaseModel):
     id_suscriptor: str = Field(min_length=1)
-    clave: str = Field(min_length=1)
+    clave: str | None = Field(default=None, min_length=1)
+    desde: str | None = Field(default=None, min_length=1)
+    hasta: str | None = Field(default=None, min_length=1)
 
 
 class Progreso(BaseModel):

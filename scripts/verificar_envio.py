@@ -274,10 +274,11 @@ from api.servicios.trabajos import MotorTrabajos
 
 
 class ContextoFalso:
-    def __init__(self):
+    def __init__(self, cancelar_despues=None):
         self.lineas = []
         self.progresos = []
         self.resumenes = []
+        self.cancelar_despues = cancelar_despues
 
     def log(self, mensaje):
         self.lineas.append(mensaje)
@@ -289,7 +290,9 @@ class ContextoFalso:
         self.resumenes.append(datos)
 
     def cancelado(self):
-        return False
+        if self.cancelar_despues is None:
+            return False
+        return len(self.progresos) > self.cancelar_despues
 
 
 def ejecutar_envio(*, comprobante=None, error_sri=None):
@@ -313,6 +316,33 @@ def ejecutar_envio(*, comprobante=None, error_sri=None):
         ),
     ):
         resultado = envio.ejecutar(ctx, {"id_suscriptor": "16", "clave": CLAVE})
+
+    return ctx, resultado, enviados
+
+
+def ejecutar_rango(*, filas, error_claves=(), cancelar_despues=None):
+    """Corre el worker del rango con SQL, SRI y subida simulados."""
+    enviados = []
+    ctx = ContextoFalso(cancelar_despues=cancelar_despues)
+
+    def consultar(clave):
+        if clave in error_claves:
+            raise sri.SRIError("no autorizado")
+        return xml
+
+    with (
+        patch.object(envio, "verificar_configuracion"),
+        patch.object(envio, "obtener_comprobantes_envio", return_value=filas),
+        patch.object(envio, "obtener_xml_autorizado", side_effect=consultar),
+        patch.object(
+            envio,
+            "subir_xml",
+            side_effect=lambda ruta, contenido: enviados.append((ruta, contenido)),
+        ),
+    ):
+        resultado = envio.ejecutar(
+            ctx, {"id_suscriptor": "16", "desde": "2026-12-09", "hasta": "2026-12-09"}
+        )
 
     return ctx, resultado, enviados
 
@@ -349,11 +379,77 @@ ctx, resultado, enviados = ejecutar_envio(
 assert resultado["resumen"] == {"ENVIADO": 0, "ERROR": 1}
 assert enviados == []
 
+# --- Rango: envía todas las claves VAS de los días elegidos ---
+otra = "0912202607099037901700120010042013516420000000116"
+filas = [
+    {"CLAVE_ACCESO": CLAVE, "RUC_DESTINATARIO": "0990017514001"},
+    {"CLAVE_ACCESO": otra, "RUC_DESTINATARIO": "0990017514001"},
+]
+ctx, resultado, enviados = ejecutar_rango(filas=filas)
+assert resultado["resumen"] == {"ENVIADO": 2, "ERROR": 0}
+assert resultado["desde"] == "2026-12-09" and resultado["hasta"] == "2026-12-09"
+assert [ruta for ruta, _ in enviados] == [
+    f"16/0990017514001/2026/12/09/07/{CLAVE}.xml",
+    f"16/0990017514001/2026/12/09/07/{otra}.xml",
+]
+assert ctx.progresos == [
+    (0, 2, "comprobantes"),
+    (1, 2, "comprobantes"),
+    (2, 2, "comprobantes"),
+]
+assert ctx.resumenes == [{"ENVIADO": 2, "ERROR": 0}]
+assert any("ENVIADO" in linea and "..." in linea for linea in ctx.lineas)
+
+# Una clave que falla no corta el resto del rango.
+ctx, resultado, enviados = ejecutar_rango(filas=filas, error_claves={otra})
+assert resultado["resumen"] == {"ENVIADO": 1, "ERROR": 1}
+assert [ruta for ruta, _ in enviados] == [f"16/0990017514001/2026/12/09/07/{CLAVE}.xml"]
+assert any("ERROR" in linea and "..." in linea for linea in ctx.lineas)
+
+# Un rango sin comprobantes no falla: queda 0/0.
+ctx, resultado, enviados = ejecutar_rango(filas=[])
+assert resultado["resumen"] == {"ENVIADO": 0, "ERROR": 0}
+assert enviados == []
+assert ctx.progresos == [(0, 0, "comprobantes")]
+assert any("Sin comprobantes" in linea for linea in ctx.lineas)
+
+# Cancelado: no sigue con la siguiente clave.
+ctx, resultado, enviados = ejecutar_rango(filas=filas, cancelar_despues=1)
+assert resultado["resumen"] == {"ENVIADO": 1, "ERROR": 0}
+assert len(enviados) == 1
+assert any("cancelado" in linea.lower() for linea in ctx.lineas)
+
 # Validaciones previas: clave, fecha y suscriptor.
 for parametros in (
     {"id_suscriptor": "abc", "clave": CLAVE},
     {"id_suscriptor": "16", "clave": "123"},
     {"id_suscriptor": "16", "clave": "31132026" + "07" + "0" * 39},
+):
+    try:
+        envio.preparar_parametros(parametros)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(f"Debía rechazar {parametros}")
+
+# Modo rango: normaliza las fechas y exige ambas.
+assert envio.preparar_parametros(
+    {"id_suscriptor": "16", "desde": "2026-12-09", "hasta": "2026-12-09"}
+) == {"id_suscriptor": "16", "desde": "2026-12-09", "hasta": "2026-12-09"}
+assert envio.preparar_parametros(
+    {"id_suscriptor": "16", "desde": "2026-12-09", "hasta": "2026-12-10"}
+)["hasta"] == "2026-12-10"
+assert envio.preparar_parametros({"id_suscriptor": "16", "clave": CLAVE}) == {
+    "id_suscriptor": "16",
+    "clave": CLAVE,
+}
+
+for parametros in (
+    {"id_suscriptor": "16"},
+    {"id_suscriptor": "16", "desde": "2026-12-09"},
+    {"id_suscriptor": "16", "desde": "2026-12-10", "hasta": "2026-12-09"},
+    {"id_suscriptor": "16", "desde": "2026-13-09", "hasta": "2026-12-09"},
+    {"id_suscriptor": "16", "desde": "09-12-2026", "hasta": "2026-12-09"},
 ):
     try:
         envio.preparar_parametros(parametros)
@@ -402,8 +498,36 @@ with tempfile.TemporaryDirectory() as temporal:
     assert mal_id.status_code == 400
     assert "numérico" in mal_id.json()["detail"]
 
+    # Modo rango: se acepta y se guardan las fechas normalizadas.
+    rango = cliente.post(
+        "/api/trabajos/envio",
+        json={"id_suscriptor": "16", "desde": "2026-12-09", "hasta": "2026-12-10"},
+    )
+    assert rango.status_code == 201
+    guardado = cliente.get(f"/api/trabajos/{rango.json()['id']}").json()
+    assert guardado["parametros"] == {
+        "id_suscriptor": "16",
+        "desde": "2026-12-09",
+        "hasta": "2026-12-10",
+    }
+
+    invertido = cliente.post(
+        "/api/trabajos/envio",
+        json={"id_suscriptor": "16", "desde": "2026-12-10", "hasta": "2026-12-09"},
+    )
+    assert invertido.status_code == 400
+    assert "mayor" in invertido.json()["detail"]
+
+    fecha_mala = cliente.post(
+        "/api/trabajos/envio",
+        json={"id_suscriptor": "16", "desde": "2026-13-01", "hasta": "2026-12-09"},
+    )
+    assert fecha_mala.status_code == 400
+    assert "fecha" in fecha_mala.json()["detail"].lower()
+
     sin_clave = cliente.post("/api/trabajos/envio", json={"id_suscriptor": "16"})
-    assert sin_clave.status_code == 422
+    assert sin_clave.status_code == 400
+    assert "fecha" in sin_clave.json()["detail"].lower()
 
     motor.detener()
 

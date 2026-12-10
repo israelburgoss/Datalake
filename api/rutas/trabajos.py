@@ -152,7 +152,7 @@ def crear_envio(
 ) -> dict:
     parametros = datos.model_dump()
     try:
-        preparar_envio(parametros)
+        parametros = preparar_envio(parametros)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
