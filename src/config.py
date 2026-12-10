@@ -15,6 +15,7 @@ DL_FILESYSTEM = os.getenv("DL_FILESYSTEM")
 DL_SAS_TOKEN = os.getenv("DL_SAS_TOKEN")
 DL_ACCOUNT_URL_2 = os.getenv("DL_ACCOUNT_URL_2")
 DL_FILESYSTEM_2 = os.getenv("DL_FILESYSTEM_2")
+DL_SAS_TOKEN_2 = os.getenv("DL_SAS_TOKEN_2")
 RUTA_SALIDA = os.getenv("RUTA_SALIDA")
 
 WEB_HOST = os.getenv("WEB_HOST", "127.0.0.1")

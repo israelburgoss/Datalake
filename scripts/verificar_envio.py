@@ -225,15 +225,23 @@ with patch.object(datalake_envio, "DL_ACCOUNT_URL_2", None):
     else:
         raise AssertionError("Debía fallar sin configuración del DL2")
 
+with patch.object(datalake_envio, "DL_SAS_TOKEN_2", None):
+    try:
+        datalake_envio._contenedor()
+    except RuntimeError as exc:
+        assert "DL_SAS_TOKEN_2" in str(exc)
+    else:
+        raise AssertionError("Debía fallar sin el token del DL2")
+
 # El token mantiene su formato aunque venga con '?' y se usa con el contenedor del DL2.
 with (
     patch.object(datalake_envio, "DL_ACCOUNT_URL_2", "https://recepcionxml.blob.core.windows.net"),
     patch.object(datalake_envio, "DL_FILESYSTEM_2", "recepcion"),
-    patch.object(datalake_envio, "DL_SAS_TOKEN", "?sv=1&sig=x"),
+    patch.object(datalake_envio, "DL_SAS_TOKEN_2", "?sv=2&sig=x"),
 ):
     contenedor = datalake_envio._contenedor()
 assert contenedor.url.startswith("https://recepcionxml.blob.core.windows.net/recepcion")
-assert "sv=1" in contenedor.url
+assert "sv=2" in contenedor.url
 
 # --- Fase 4: worker y endpoint de envio ---
 import tempfile

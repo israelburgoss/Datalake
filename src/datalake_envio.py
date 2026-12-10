@@ -5,7 +5,7 @@ import re
 from azure.storage.blob import BlobServiceClient, ContainerClient
 
 from src.clave_acceso import desglosar, es_valida
-from src.config import DL_ACCOUNT_URL_2, DL_FILESYSTEM_2, DL_SAS_TOKEN
+from src.config import DL_ACCOUNT_URL_2, DL_FILESYSTEM_2, DL_SAS_TOKEN_2
 
 
 def ruta_destino(id_suscriptor: str, ruc: str, clave: str) -> str:
@@ -25,14 +25,25 @@ def ruta_destino(id_suscriptor: str, ruc: str, clave: str) -> str:
 
 
 def verificar_configuracion() -> None:
-    if not DL_ACCOUNT_URL_2 or not DL_FILESYSTEM_2:
-        raise RuntimeError("Faltan DL_ACCOUNT_URL_2 o DL_FILESYSTEM_2 en el archivo .env")
+    faltantes = [
+        nombre
+        for nombre, valor in (
+            ("DL_ACCOUNT_URL_2", DL_ACCOUNT_URL_2),
+            ("DL_FILESYSTEM_2", DL_FILESYSTEM_2),
+            ("DL_SAS_TOKEN_2", DL_SAS_TOKEN_2),
+        )
+        if not valor
+    ]
+    if faltantes:
+        raise RuntimeError(
+            "Faltan variables en el archivo .env: " + ", ".join(faltantes)
+        )
 
 
 def _contenedor() -> ContainerClient:
     verificar_configuracion()
 
-    cuenta = f"{DL_ACCOUNT_URL_2}?{DL_SAS_TOKEN.lstrip('?')}"
+    cuenta = f"{DL_ACCOUNT_URL_2}?{DL_SAS_TOKEN_2.lstrip('?')}"
     return BlobServiceClient(cuenta).get_container_client(DL_FILESYSTEM_2)
 
 
