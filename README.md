@@ -293,7 +293,7 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 | `src/base_datos.py` | Conexión de solo lectura, consulta de pendientes y consulta del comprobante a enviar. |
 | `src/clave_acceso.py` | Validación de 49 dígitos y desglose de la clave. |
 | `src/data_lake.py` | Listado REST del primer Data Lake, reintentos, caché y búsqueda. |
-| `src/sri.py` | Cliente SOAP del SRI: descarga el XML autorizado de una clave. |
+| `src/sri.py` | Cliente SOAP del SRI: descarga la autorización y el XML del comprobante de una clave. |
 | `src/datalake_envio.py` | Ruta destino y subida con sobrescritura al segundo Data Lake. |
 | `src/reporte.py` | Impresión de encabezados y resultados en consola. |
 | `src/exportar_excel.py` | Construcción y guardado del `.xlsx`. |
@@ -679,7 +679,7 @@ Reanudación:
 
 ### 14.6 Modo envío
 
-`POST /api/trabajos/envio` descarga del SRI el XML autorizado de una clave y lo sube al segundo Data Lake, reemplazando el que ya exista:
+`POST /api/trabajos/envio` descarga del SRI la autorización de una clave y la sube al segundo Data Lake, reemplazando el archivo que ya exista:
 
 ```json
 {"id_suscriptor": "16", "clave": "0912202607099037901700120010042013511570000000111"}
@@ -697,6 +697,20 @@ El worker:
 2. Busca el comprobante en SQL por suscriptor y clave, con `ORIGEN_INI = 'SRI'` y `ESTADO = 'VAS'`.
 3. Consulta `autorizacionComprobante` del WS del SRI: 3 intentos ante red o 5xx, esperas de 2 y 4 s y timeout de 30 s.
 4. Arma la ruta con la fecha de la clave y sube el XML con `overwrite=True`.
+
+El archivo guardado es el bloque `<autorizacion>` que devuelve el SRI, con el comprobante en CDATA, igual que los XML que ya están en el contenedor:
+
+```xml
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<autorizacion>
+  <estado>AUTORIZADO</estado>
+  <numeroAutorizacion>...</numeroAutorizacion>
+  <fechaAutorizacion>...</fechaAutorizacion>
+  <ambiente>PRODUCCIÓN</ambiente>
+  <comprobante><![CDATA[<?xml ...?><factura ...>...</factura>]]></comprobante>
+  <mensajes/>
+</autorizacion>
+```
 
 Ruta destino, con `DL_SAS_TOKEN_2`, el SAS generado en la cuenta y el contenedor del segundo Data Lake:
 
