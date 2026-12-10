@@ -1,6 +1,7 @@
 import base64
 import os
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest.mock import patch
 
@@ -101,9 +102,17 @@ class SesionFalsa:
         return respuesta
 
 
-# El sobre SOAP lleva la clave y las cabeceras que exige el SRI.
+# La respuesta se guarda como bloque <autorizacion> con el comprobante en CDATA.
 sesion = SesionFalsa(RespuestaFalsa(respuesta_soap()))
-assert sri.obtener_xml_autorizado(CLAVE, sesion=sesion) == XML
+resultado = sri.obtener_xml_autorizado(CLAVE, sesion=sesion)
+assert resultado.startswith(f"{sri.DECLARACION}\n<autorizacion>")
+assert "<estado>AUTORIZADO</estado>" in resultado
+assert "<numeroAutorizacion>0912202607099037901700120010042013511570000000111</numeroAutorizacion>" in resultado
+assert "<fechaAutorizacion>2026-12-09T08:00:00-05:00</fechaAutorizacion>" in resultado
+assert "<ambiente>PRODUCCION</ambiente>" in resultado
+assert f"<comprobante><![CDATA[{XML}]]></comprobante>" in resultado
+assert resultado.endswith("</autorizacion>")
+assert ET.fromstring(resultado).tag == "autorizacion"
 llamada = sesion.llamadas[0]
 assert llamada["url"] == sri.URL
 assert b"autorizacionComprobante" in llamada["data"]
@@ -114,7 +123,15 @@ assert llamada["timeout"] == 30
 
 # El SRI puede devolver el XML en base64 en vez de CDATA.
 en_base64 = base64.b64encode(XML.encode("utf-8")).decode("ascii")
-assert sri.obtener_xml_autorizado(CLAVE, sesion=SesionFalsa(RespuestaFalsa(respuesta_soap(comprobante=en_base64)))) == XML
+bloque = sri.obtener_xml_autorizado(CLAVE, sesion=SesionFalsa(RespuestaFalsa(respuesta_soap(comprobante=en_base64))))
+assert f"<comprobante><![CDATA[{XML}]]></comprobante>" in bloque
+assert en_base64 not in bloque
+
+# También puede venir escapado (&lt;), como en la respuesta real.
+escapado = XML.replace("<", "&lt;").replace(">", "&gt;")
+bloque = sri.obtener_xml_autorizado(CLAVE, sesion=SesionFalsa(RespuestaFalsa(respuesta_soap(comprobante=escapado))))
+assert f"<comprobante><![CDATA[{XML}]]></comprobante>" in bloque
+assert "&lt;?xml" not in bloque
 
 # Sin comprobante no hay nada que subir.
 for vacio in ("", "   "):
@@ -161,7 +178,9 @@ sesion = SesionFalsa(
     RespuestaFalsa(respuesta_soap()),
 )
 with patch("src.sri.time.sleep") as dormir:
-    assert sri.obtener_xml_autorizado(CLAVE, sesion=sesion) == XML
+    reintento = sri.obtener_xml_autorizado(CLAVE, sesion=sesion)
+assert reintento.startswith(f"{sri.DECLARACION}\n<autorizacion>")
+assert f"<comprobante><![CDATA[{XML}]]></comprobante>" in reintento
 assert len(sesion.llamadas) == 3
 assert [c.args[0] for c in dormir.call_args_list] == [2, 4]
 

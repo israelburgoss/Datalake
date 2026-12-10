@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import re
 import time
 import xml.etree.ElementTree as ET
 
@@ -13,6 +14,9 @@ from src.clave_acceso import es_valida
 URL = "https://cel.sri.gob.ec/comprobantes-electronicos-ws/AutorizacionComprobantesOffline"
 AUTORIZADO = "AUTORIZADO"
 TIMEOUT = 30
+DECLARACION = '<?xml version="1.0" encoding="utf-8" standalone="yes"?>'
+_AUTORIZACION = re.compile(r"<autorizacion(?:\s[^>]*)?>.*?</autorizacion>", re.DOTALL)
+_COMPROBANTE = re.compile(r"<comprobante(?:\s[^>]*)?>.*?</comprobante>", re.DOTALL)
 _sesion = requests.Session()
 
 
@@ -48,7 +52,34 @@ def _sobre(clave: str) -> str:
     )
 
 
-def _comprobante(respuesta: bytes | str) -> str:
+def _bloque_autorizacion(respuesta: bytes | str, comprobante: str) -> str:
+    if isinstance(respuesta, bytes):
+        try:
+            texto = respuesta.decode("utf-8")
+        except UnicodeDecodeError:
+            texto = respuesta.decode("latin-1")
+    else:
+        texto = respuesta
+
+    bloque = _AUTORIZACION.search(texto)
+    if bloque is None:
+        raise SRIError("La respuesta del SRI no trae el bloque <autorizacion>")
+
+    # El SRI manda el comprobante escapado; los archivos del Data Lake lo llevan en CDATA.
+    cdata = "<![CDATA[" + comprobante.replace("]]>", "]]]]><![CDATA[>") + "]]>"
+    autorizacion = _COMPROBANTE.sub(
+        f"<comprobante>{cdata}</comprobante>", bloque.group(0), count=1
+    )
+    salida = f"{DECLARACION}\n{autorizacion}"
+
+    try:
+        ET.fromstring(salida)
+    except ET.ParseError as exc:
+        raise SRIError("La autorización del SRI no es XML válido") from exc
+    return salida
+
+
+def _autorizacion(respuesta: bytes | str) -> str:
     raiz = ET.fromstring(respuesta)
     estado = _texto(raiz.find(".//{*}estado"))
     if estado and estado != AUTORIZADO:
@@ -70,7 +101,7 @@ def _comprobante(respuesta: bytes | str) -> str:
         ET.fromstring(texto)
     except ET.ParseError as exc:
         raise SRIError("El comprobante del SRI no es XML válido") from exc
-    return texto
+    return _bloque_autorizacion(respuesta, texto)
 
 
 def obtener_xml_autorizado(
@@ -97,7 +128,7 @@ def obtener_xml_autorizado(
             )
             respuesta.raise_for_status()
             try:
-                return _comprobante(respuesta.content)
+                return _autorizacion(respuesta.content)
             except ET.ParseError as exc:
                 raise SRIError("La respuesta del SRI no es XML válido") from exc
         except requests.exceptions.RequestException as exc:
