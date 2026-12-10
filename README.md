@@ -351,7 +351,7 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 | Cambiar reintentos, timeout o caché | `src/data_lake.py` (`_descargar_listado`, `listar_nombres`). |
 | Cambiar la URL o los reintentos del SRI | `src/sri.py`. |
 | Cambiar la ruta, el contenedor o la sobrescritura del XML | `src/datalake_envio.py`. |
-| Cambiar los filtros de la consulta de envío | `src/base_datos.py` (`CONSULTA_ENVIO`). |
+| Cambiar los filtros de la consulta de envío | `src/base_datos.py` (`CONSULTA_ENVIO` y `CONSULTA_ENVIO_RANGO`). |
 | Cambiar columnas o nombre del Excel | `src/exportar_excel.py`. |
 | Cambiar texto de consola | `src/reporte.py` y `main.py`. |
 | Cambiar la lista de suscriptores | `src/suscriptores.py`. |
@@ -679,22 +679,32 @@ Reanudación:
 
 ### 14.6 Modo envío
 
-`POST /api/trabajos/envio` descarga del SRI la autorización de una clave y la sube al segundo Data Lake, reemplazando el archivo que ya exista:
+`POST /api/trabajos/envio` descarga del SRI la autorización y la sube al segundo Data Lake, reemplazando el archivo que ya exista. Tiene dos modos:
+
+**Por clave** (un comprobante):
 
 ```json
 {"id_suscriptor": "16", "clave": "0912202607099037901700120010042013511570000000111"}
 ```
 
+**Por rango de días** (todos los VAS del suscriptor, con ambas fechas incluidas):
+
+```json
+{"id_suscriptor": "16", "desde": "2026-12-09", "hasta": "2026-12-10"}
+```
+
 - `id_suscriptor` debe ser numérico.
-- La clave es obligatoria y debe tener 49 dígitos con una fecha real; se rechaza, por ejemplo, el mes 13.
-- La fecha y el tipo de documento salen de la propia clave, no del formulario.
-- Ambas validaciones ocurren antes de crear el trabajo; un error devuelve `400`.
+- Modo clave: la clave es obligatoria y debe tener 49 dígitos con una fecha real; se rechaza, por ejemplo, el mes 13. La fecha y el tipo de documento salen de la propia clave.
+- Modo rango: `desde` y `hasta` son obligatorias, en formato `AAAA-MM-DD`, y `desde` no puede ser mayor que `hasta`. `2026-12-09` y `2026-12-10` incluyen los dos días completos.
+- Si se envía `clave`, se usa el modo clave y las fechas se ignoran.
+- Las validaciones ocurren antes de crear el trabajo; un error devuelve `400`.
 - Va a la cola ligera.
 
 El worker:
 
 1. Verifica `DL_ACCOUNT_URL_2`, `DL_FILESYSTEM_2` y `DL_SAS_TOKEN_2`; si falta alguna, el trabajo termina `fallido` y el log nombra las que faltan.
-2. Busca el comprobante en SQL por suscriptor y clave, con `ORIGEN_INI = 'SRI'` y `ESTADO = 'VAS'`.
+2. Modo clave: busca el comprobante en SQL por suscriptor y clave, con `ORIGEN_INI = 'SRI'` y `ESTADO = 'VAS'`.
+   Modo rango: trae todas las claves del suscriptor con `ORIGEN_INI = 'SRI'` y `ESTADO = 'VAS'` dentro del rango. `FECHA_EMISION` es `datetime2`, así que el fin se consulta como `< hasta + 1 día` para incluir el día completo.
 3. Consulta `autorizacionComprobante` del WS del SRI: 3 intentos ante red o 5xx, esperas de 2 y 4 s y timeout de 30 s.
 4. Arma la ruta con la fecha de la clave y sube el XML con `overwrite=True`.
 
@@ -726,11 +736,15 @@ Resumen y errores:
 
 - Subida correcta: `{"ENVIADO": 1, "ERROR": 0}`.
 - Comprobante inexistente o fuera de `VAS`, clave no autorizada, RUC inválido o fallo de Azure: `{"ENVIADO": 0, "ERROR": 1}`, con el detalle en el log. El trabajo igual termina `completado`.
+- Modo rango: procesa una clave por vez con progreso `n/total`; cada falla suma `ERROR` y sigue con la siguiente. Al final el resumen cuenta los `ENVIADO` y `ERROR` del lote.
+- Un rango sin comprobantes VAS termina `completado` con `{"ENVIADO": 0, "ERROR": 0}` y lo deja en el log.
+- Cancelar termina el comprobante en curso y no empieza el siguiente; lo ya enviado queda enviado.
 - Un `AuthenticationFailed` de Azure casi siempre significa que `DL_SAS_TOKEN_2` está vencido, mal pegado o generado en otra cuenta o contenedor.
 - Un fallo de SQL o la falta de configuración del DL2 marcan el trabajo `fallido`.
+- En modo rango, un fallo de SQL al traer la lista aborta el trabajo; los fallos del SRI o de Azure por clave solo suman `ERROR`.
 - La clave se registra enmascarada: primeros 8 y últimos 4 dígitos.
 
-El envío no genera archivos locales, así que no tiene descarga. No actualiza `ENVIADO_DATALAKE` ni consulta el SRI en lote.
+El envío no genera archivos locales, así que no tiene descarga. No actualiza `ENVIADO_DATALAKE` ni hace una sola consulta al SRI con todas las claves; en modo rango las consulta de a una.
 
 ### 14.7 Frontend
 
@@ -739,7 +753,7 @@ El envío no genera archivos locales, así que no tiene descarga. No actualiza `
 La pantalla:
 
 - Formularios de los cuatro modos; los años y meses salen de `GET /api/trabajos/opciones`.
-- Pestaña **Enviar XML**: pide suscriptor y clave de 49 dígitos; la fecha y el tipo se toman de la clave. Reutiliza el panel de trabajo, el log y el resumen `ENVIADO`/`ERROR`, sin descarga.
+- Pestaña **Enviar XML**: elige entre **Por clave** y **Por rango de días**. Por clave pide los 49 dígitos y toma fecha y tipo de la clave. Por rango pide **Desde** y **Hasta** (hoy por defecto), valida el orden y pide confirmación antes de reemplazar los XML del periodo. Reutiliza el panel de trabajo, el progreso, el log y el resumen `ENVIADO`/`ERROR`, sin descarga.
 - Trabajo activo: estado, progreso, resumen por estado, archivos generados y descarga (`.xlsx` o `.zip`). El completo muestra los libros parciales a medida que termina cada suscriptor, sin esperar al final.
 - En un completo, al hacer click en los conteos `OK`, `OK-FIRMADO` o `NOT FOUND` se abre una ventana emergente con el desglose por suscriptor y una fila de totales. Al hacer click en un suscriptor, la misma ventana muestra su desglose por mes, con **Volver** para regresar al listado. Se cierra con **Cerrar**, click afuera o `Esc`.
 - Log de solo lectura en un recuadro tipo terminal; consulta `GET /api/trabajos/{id}/log?desde=N` cada 1,5 s y solo pide las líneas nuevas.
