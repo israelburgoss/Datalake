@@ -176,4 +176,64 @@ except sri.SRIError as exc:
 else:
     raise AssertionError("Debía fallar tras los reintentos")
 
-print("verificar_envio: Fase 1 (cliente SRI) OK")
+# --- Fase 2: ruta destino y subida al segundo Data Lake ---
+from src import datalake_envio
+
+DESTINO = f"16/0992106891001/2026/12/09/07/{CLAVE}.xml"
+assert datalake_envio.ruta_destino("16", "0992106891001", CLAVE) == DESTINO
+
+for invalido in (("abc", "0992106891001", CLAVE), ("16", "123", CLAVE), ("16", "0992106891001", "123")):
+    try:
+        datalake_envio.ruta_destino(*invalido)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(f"Debía rechazar {invalido}")
+
+
+class BlobFalso:
+    def __init__(self):
+        self.llamadas = []
+
+    def upload_blob(self, datos, overwrite=False):
+        self.llamadas.append({"datos": datos, "overwrite": overwrite})
+
+
+class ContenedorFalso:
+    def __init__(self):
+        self.blob = BlobFalso()
+        self.rutas = []
+
+    def get_blob_client(self, ruta):
+        self.rutas.append(ruta)
+        return self.blob
+
+
+xml_con_acentos = XML.replace("infoTributaria", "información")
+contenedor = ContenedorFalso()
+datalake_envio.subir_xml(DESTINO, xml_con_acentos, contenedor=contenedor)
+assert contenedor.rutas == [DESTINO]
+assert contenedor.blob.llamadas[0]["overwrite"] is True
+assert "información".encode("utf-8") in contenedor.blob.llamadas[0]["datos"]
+
+# Sin configuración del DL2, el error dice qué falta en .env.
+with patch.object(datalake_envio, "DL_ACCOUNT_URL_2", None):
+    try:
+        datalake_envio._contenedor()
+    except RuntimeError as exc:
+        assert "DL_ACCOUNT_URL_2" in str(exc)
+    else:
+        raise AssertionError("Debía fallar sin configuración del DL2")
+
+# El token mantiene su formato aunque venga con '?' y se usa con el contenedor del DL2.
+with (
+    patch.object(datalake_envio, "DL_ACCOUNT_URL_2", "https://recepcionxml.blob.core.windows.net"),
+    patch.object(datalake_envio, "DL_FILESYSTEM_2", "recepcion"),
+    patch.object(datalake_envio, "DL_SAS_TOKEN", "?sv=1&sig=x"),
+):
+    contenedor = datalake_envio._contenedor()
+assert contenedor.url.startswith("https://recepcionxml.blob.core.windows.net/recepcion")
+assert "sv=1" in contenedor.url
+
+print("verificar_envio: Fases 1-2 (SRI, ruta y subida al DL2) OK")
+
