@@ -2,7 +2,7 @@
 
 Detector de comprobantes electrónicos que están pendientes de enviarse al Data Lake de Azure.
 
-Es un script de consola. **Lee** de SQL Server, **consulta** el Data Lake y **escribe** un Excel con el resultado. No envía comprobantes, no marca `ENVIADO_DATALAKE` y no modifica la base de datos.
+El CLI **lee** de SQL Server, **consulta** el Data Lake y **escribe** un Excel con el resultado. La web agrega un modo que, para una clave concreta, **descarga el XML autorizado del SRI** y lo **sube al segundo Data Lake**. Ninguno de los dos modos modifica la base de datos ni marca `ENVIADO_DATALAKE`.
 
 ---
 
@@ -16,11 +16,11 @@ El resultado se muestra en pantalla y se guarda en un reporte `.xlsx`.
 
 ### Qué NO hace
 
-- No envía XML ni comprobantes al Data Lake.
+- El CLI no envía XML ni comprobantes al Data Lake. El modo **Enviar XML** de la web sí sube un XML puntual.
 - No actualiza `FE_COMPROBANTES_PROC_XML.ENVIADO_DATALAKE`.
 - No valida la firma electrónica ni el dígito verificador de la clave.
 - No recorre todos los días del mes ni todas las claves: trabaja con una muestra.
-- No corrige rutas ni mueve archivos.
+- No corrige rutas ni mueve archivos. El envío solo reemplaza el XML de la clave pedida.
 
 ---
 
@@ -28,15 +28,16 @@ El resultado se muestra en pantalla y se guarda en un reporte `.xlsx`.
 
 - Python 3.9 o superior. El entorno de desarrollo usa **Python 3.14.7** (`.venv/pyvenv.cfg`).
 - **ODBC Driver 18 for SQL Server** instalado. La cadena de conexión lo exige con `ENCRYPT=yes` y `TrustServerCertificate=no`.
-- Usuario de SQL con permisos de solo lectura sobre `DB_SEED_BILLING_TRX.dbo.FE_COMPROBANTES_PROC_INDIV` y `FE_COMPROBANTES_PROC_XML`.
-- Un token SAS de Azure con permiso de **listado** sobre el contenedor del Data Lake. No se usa `DefaultAzureCredential` ni el SDK de Azure: se usa la API REST con `requests`.
+- Usuario de SQL con permisos de solo lectura sobre `DB_SEED_BILLING_TRX.dbo.FE_COMPROBANTES_PROC_INDIV` y `FE_COMPROBANTES_PROC_XML`, y sobre `SEED_BILLING.dbo.FE_COMPROBANTES_PROVEEDOR` y `GE_DATOS_COMPANIAS` para el envío.
+- Un token SAS de Azure con permiso de **listado** sobre el contenedor del primer Data Lake y de **escritura/creación** sobre el segundo. Por defecto el mismo `DL_SAS_TOKEN` sirve para ambos.
+- Salida a internet hacia `https://cel.sri.gob.ec` para descargar el XML autorizado. El WS del SRI es público y no usa credenciales.
 - Dependencias:
 
 ```powershell
 pip install -r requirements.txt
 ```
 
-`requirements.txt` declara `requests`, `openpyxl`, `fastapi`, `uvicorn`, `python-multipart` y `httpx`, además de los paquetes `azure-*` que el código actual no importa.
+`requirements.txt` declara `requests`, `openpyxl`, `fastapi`, `uvicorn`, `python-multipart` y `httpx`. `azure-storage-blob` se usa para subir al segundo Data Lake; `azure-storage-file-datalake` y `azure-identity` están declarados pero el código no los importa.
 
 No hay pipeline de CI. Las verificaciones lógicas están en `scripts/verificar_*.py`; por ejemplo:
 
@@ -58,7 +59,9 @@ El código carga `.env` con `python-dotenv` usando `load_dotenv(override=True)`:
 | `SQL_PASSWORD` | Contraseña. Se escribe entre llaves en la cadena ODBC. |
 | `DL_ACCOUNT_URL` | URL de la cuenta de Data Lake, por ejemplo `https://<cuenta>.dfs.core.windows.net`. |
 | `DL_FILESYSTEM` | Contenedor ("filesystem") donde están los comprobantes. |
-| `DL_SAS_TOKEN` | Query string del SAS. Se concatena tal cual al final de la URL; no debe empezar con `?`. |
+| `DL_SAS_TOKEN` | Query string del SAS. Se concatena tal cual al final de la URL; no debe empezar con `?`. Se usa para listar el DL1 y para subir al DL2. |
+| `DL_ACCOUNT_URL_2` | URL de la cuenta del segundo Data Lake (recepción de XML). Opcional: solo se usa en el modo envío. |
+| `DL_FILESYSTEM_2` | Contenedor del segundo Data Lake. Opcional, junto con la variable anterior. |
 | `RUTA_SALIDA` | Carpeta local donde se guardan los Excel. Se crea si no existe. |
 | `WEB_HOST` | Interfaz donde escucha la API. Por defecto `127.0.0.1`. En el servidor Ubuntu, la IP de la VPN. |
 | `WEB_PORT` | Puerto de la API. Por defecto `8000`. |
@@ -286,9 +289,11 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 | `src/config.py` | Variables de entorno, validación, cadena ODBC y año fijo. |
 | `src/entrada.py` | Lectura y validación de `id_suscriptor` y `mes` por consola. |
 | `src/fechas.py` | Selección de días y rangos `[inicio, fin)`. |
-| `src/base_datos.py` | Conexión de solo lectura y consulta de claves pendientes. |
+| `src/base_datos.py` | Conexión de solo lectura, consulta de pendientes y consulta del comprobante a enviar. |
 | `src/clave_acceso.py` | Validación de 49 dígitos y desglose de la clave. |
-| `src/data_lake.py` | Construcción de la ruta, listado REST, reintentos, caché y búsqueda. |
+| `src/data_lake.py` | Listado REST del primer Data Lake, reintentos, caché y búsqueda. |
+| `src/sri.py` | Cliente SOAP del SRI: descarga el XML autorizado de una clave. |
+| `src/datalake_envio.py` | Ruta destino y subida con sobrescritura al segundo Data Lake. |
 | `src/reporte.py` | Impresión de encabezados y resultados en consola. |
 | `src/exportar_excel.py` | Construcción y guardado del `.xlsx`. |
 | `src/suscriptores.py` | Los 118 suscriptores activos, del 5 al 146. |
@@ -300,11 +305,12 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 | `api/dependencias.py` | Construcción del motor de trabajos y dependencia de FastAPI. |
 | `api/modelos.py` | Modelos Pydantic de entrada y salida. |
 | `api/rutas/salud.py` | `GET /api/salud`. |
-| `api/rutas/trabajos.py` | Crear, listar, consultar, log, archivos, descarga y cancelar trabajos. |
+| `api/rutas/trabajos.py` | Crear, listar, consultar, log, archivos, descarga, cancelar y reanudar trabajos. |
 | `api/servicios/trabajos.py` | Motor en disco: colas ligera/pesada, estados, log, cancelación y TTL. |
 | `api/servicios/analisis_archivo.py` | Worker del modo archivo: clasifica y genera un Excel por suscriptor. |
 | `api/servicios/analisis_suscriptor.py` | Worker del modo suscriptor: valida meses y genera un Excel por mes. |
 | `api/servicios/analisis_completo.py` | Worker del modo completo: recorre todos los suscriptores y reanuda tras un reinicio. |
+| `api/servicios/envio.py` | Worker del modo envío: SQL, SRI, ruta y subida al segundo Data Lake. |
 | `api/servicios/formato.py` | Enmascarado de claves para el log. |
 | `frontend/src/app/app.ts` | Pantalla interna: formularios, progreso, log y descargas. |
 | `frontend/src/app/api.ts` | Cliente HTTP de la API de trabajos. |
@@ -313,7 +319,8 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 | `scripts/verificar_archivo.py` | Verifica el modo archivo con `.txt`, `.xlsx`, límites y API. |
 | `scripts/verificar_suscriptor.py` | Verifica el modo suscriptor: meses, rango, cancelación y API. |
 | `scripts/verificar_completo.py` | Verifica el modo completo, la cola pesada y la reanudación. |
-| `scripts/verificar_base_datos.py` | Verifica que la conexión activa `ARITHABORT ON` en modo solo lectura. |
+| `scripts/verificar_envio.py` | Verifica el cliente SRI, la ruta destino, la subida, el worker y el endpoint de envío. |
+| `scripts/verificar_base_datos.py` | Verifica `ARITHABORT ON`, la consulta de pendientes y la del comprobante a enviar. |
 | `scripts/verificar_frontend.py` | Compila Angular y verifica que FastAPI publica la pantalla. |
 | `scripts/ejecutar_datalake_nocturno.ps1` | Script que ejecuta `main.py --modo-nocturno` y escribe el log global. |
 | `scripts/instalar_tarea_nocturna.ps1` | Crea o actualiza la tarea `Datalake-Nocturna`. |
@@ -341,6 +348,9 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 | Cambiar validación o campos de la clave | `src/clave_acceso.py`. |
 | Cambiar la ruta dentro del Data Lake | `src/data_lake.py` (`ruta_carpeta`, `ruta_carpeta_firmado`). |
 | Cambiar reintentos, timeout o caché | `src/data_lake.py` (`_descargar_listado`, `listar_nombres`). |
+| Cambiar la URL o los reintentos del SRI | `src/sri.py`. |
+| Cambiar la ruta, el contenedor o la sobrescritura del XML | `src/datalake_envio.py`. |
+| Cambiar los filtros de la consulta de envío | `src/base_datos.py` (`CONSULTA_ENVIO`). |
 | Cambiar columnas o nombre del Excel | `src/exportar_excel.py`. |
 | Cambiar texto de consola | `src/reporte.py` y `main.py`. |
 | Cambiar la lista de suscriptores | `src/suscriptores.py`. |
@@ -359,7 +369,8 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 
 - No subir `.env` a Git. Usar un `.env.example` con nombres de variables y valores ficticios.
 - Si una credencial estuvo expuesta, rotarla: cambiar la contraseña de SQL y regenerar el SAS token. Borrar un commit no revoca una credencial.
-- El SAS debe tener solamente el permiso de listado necesario.
+- El SAS debe tener solamente los permisos necesarios: listado en el primer Data Lake y escritura/creación en el segundo. El modo envío sobrescribe archivos existentes.
+- El XML descargado del SRI y las claves de acceso son datos sensibles: no se registran completos en el log.
 - La conexión a SQL ya es de solo lectura; mantenerlo así.
 - El reporte puede contener RUC y claves de acceso: tratarlo como dato sensible.
 - Los días consultados y el `TOP 100` limitan la cobertura: un resultado limpio no garantiza que no existan pendientes fuera de la muestra.
@@ -536,7 +547,7 @@ RUTA_SALIDA/Suscriptor {id}/reporte_claves_manuales_YYYYMMDD_HHMMSS.xlsx
 
 ## 14. API web
 
-La API usa FastAPI y comparte el dominio con el CLI (`src/claves_manuales.py`, `src/analisis.py`). Están registrados los tres modos: **archivo**, **suscriptor** y **completo**.
+La API usa FastAPI y comparte el dominio con el CLI (`src/claves_manuales.py`, `src/analisis.py`). Están registrados cuatro modos: **archivo**, **suscriptor**, **completo** y **envío**.
 
 ```powershell
 .venv\Scripts\python.exe -m uvicorn api.main:app --reload --host 127.0.0.1 --port 8000
@@ -546,7 +557,7 @@ La API usa FastAPI y comparte el dominio con el CLI (`src/claves_manuales.py`, `
 - En desarrollo, Angular usa `frontend/proxy.conf.json` para enviar `/api` a `127.0.0.1:8000`.
 - CORS habilitado solo para `http://localhost:4200` (por si se llama a la API sin proxy).
 - En el servidor Ubuntu, `WEB_HOST` y `WEB_PORT` definen la interfaz y el puerto.
-- Verificación: `.venv\Scripts\python.exe scripts/verificar_api.py` y `scripts/verificar_trabajos.py`.
+- Verificación: `.venv\Scripts\python.exe scripts/verificar_api.py`, `scripts/verificar_trabajos.py` y `scripts/verificar_envio.py`.
 
 ### 14.1 Motor de trabajos
 
@@ -559,7 +570,7 @@ salida/        # Excel generados
 ```
 
 - Estados: `pendiente`, `ejecutando`, `completado`, `fallido`, `cancelado`.
-- Cola ligera: hasta `WEB_MAX_LIGEROS` trabajos de archivo/suscriptor a la vez.
+- Cola ligera: hasta `WEB_MAX_LIGEROS` trabajos de archivo/suscriptor/envío a la vez.
 - Cola pesada: hasta `WEB_MAX_PESADOS` análisis completos a la vez (por defecto uno).
 - La cancelación es cooperativa: el worker la revisa entre unidades de trabajo.
 - Al iniciar la API se recuperan los trabajos interrumpidos: los reanudables (el completo) se reencolan con una línea `Reanudado tras reinicio del servidor`; el resto se marca `fallido`.
@@ -574,6 +585,7 @@ POST /api/trabajos                     {tipo, parametros}
 POST /api/trabajos/archivo             multipart: archivo (.txt/.xlsx) e id_suscriptor opcional
 POST /api/trabajos/suscriptor          {id_suscriptor, anio, mes_desde, mes_hasta}
 POST /api/trabajos/completo            {anio}
+POST /api/trabajos/envio               {id_suscriptor, clave}
 GET  /api/trabajos/opciones            años, meses y cantidad de suscriptores
 GET  /api/trabajos?limite=20
 GET  /api/trabajos/{id}
@@ -664,13 +676,54 @@ Reanudación:
 - La cancelación conserva los suscriptores ya guardados.
 - La descarga contiene los libros en un `.zip` (son varios).
 
-### 14.6 Frontend
+### 14.6 Modo envío
 
-`frontend/` es una aplicación Angular 21 standalone, sin router: una sola pantalla con tres pestañas (**Por archivo**, **Por suscriptor**, **Completo**). Usa signals y `HttpClient`.
+`POST /api/trabajos/envio` descarga del SRI el XML autorizado de una clave y lo sube al segundo Data Lake, reemplazando el que ya exista:
+
+```json
+{"id_suscriptor": "16", "clave": "0912202607099037901700120010042013511570000000111"}
+```
+
+- `id_suscriptor` debe ser numérico.
+- La clave es obligatoria y debe tener 49 dígitos con una fecha real; se rechaza, por ejemplo, el mes 13.
+- La fecha y el tipo de documento salen de la propia clave, no del formulario.
+- Ambas validaciones ocurren antes de crear el trabajo; un error devuelve `400`.
+- Va a la cola ligera.
+
+El worker:
+
+1. Verifica `DL_ACCOUNT_URL_2` y `DL_FILESYSTEM_2`; si faltan, el trabajo termina `fallido`.
+2. Busca el comprobante en SQL por suscriptor y clave, con `ORIGEN_INI = 'SRI'` y `ESTADO = 'VAS'`.
+3. Consulta `autorizacionComprobante` del WS del SRI: 3 intentos ante red o 5xx, esperas de 2 y 4 s y timeout de 30 s.
+4. Arma la ruta con la fecha de la clave y sube el XML con `overwrite=True`.
+
+Ruta destino, con el mismo `DL_SAS_TOKEN` del primer Data Lake:
+
+```text
+{id_suscriptor}/{RUC_DESTINATARIO}/{AAAA}/{MM}/{DD}/{tipo}/{clave}.xml
+```
+
+- `RUC_DESTINATARIO` viene de SQL.
+- `AAAA/MM/DD/tipo` salen de la clave.
+- Si el XML ya existe, se **reemplaza**. El objetivo es corregir comprobantes con fallas, no conservar el anterior.
+
+Resumen y errores:
+
+- Subida correcta: `{"ENVIADO": 1, "ERROR": 0}`.
+- Comprobante inexistente o fuera de `VAS`, clave no autorizada, RUC inválido o fallo de Azure: `{"ENVIADO": 0, "ERROR": 1}`, con el detalle en el log. El trabajo igual termina `completado`.
+- Un fallo de SQL o la falta de configuración del DL2 marcan el trabajo `fallido`.
+- La clave se registra enmascarada: primeros 8 y últimos 4 dígitos.
+
+El envío no genera archivos locales, así que no tiene descarga. No actualiza `ENVIADO_DATALAKE` ni consulta el SRI en lote.
+
+### 14.7 Frontend
+
+`frontend/` es una aplicación Angular 21 standalone, sin router: una sola pantalla con cuatro pestañas (**Por archivo**, **Por suscriptor**, **Completo** y **Enviar XML**). Usa signals y `HttpClient`.
 
 La pantalla:
 
-- Formularios de los tres modos; los años y meses salen de `GET /api/trabajos/opciones`.
+- Formularios de los cuatro modos; los años y meses salen de `GET /api/trabajos/opciones`.
+- Pestaña **Enviar XML**: pide suscriptor y clave de 49 dígitos; la fecha y el tipo se toman de la clave. Reutiliza el panel de trabajo, el log y el resumen `ENVIADO`/`ERROR`, sin descarga.
 - Trabajo activo: estado, progreso, resumen por estado, archivos generados y descarga (`.xlsx` o `.zip`). El completo muestra los libros parciales a medida que termina cada suscriptor, sin esperar al final.
 - En un completo, al hacer click en los conteos `OK`, `OK-FIRMADO` o `NOT FOUND` se abre una ventana emergente con el desglose por suscriptor y una fila de totales. Al hacer click en un suscriptor, la misma ventana muestra su desglose por mes, con **Volver** para regresar al listado. Se cierra con **Cerrar**, click afuera o `Esc`.
 - Log de solo lectura en un recuadro tipo terminal; consulta `GET /api/trabajos/{id}/log?desde=N` cada 1,5 s y solo pide las líneas nuevas.
