@@ -29,7 +29,7 @@ El resultado se muestra en pantalla y se guarda en un reporte `.xlsx`.
 - Python 3.9 o superior. El entorno de desarrollo usa **Python 3.14.7** (`.venv/pyvenv.cfg`).
 - **ODBC Driver 18 for SQL Server** instalado. La cadena de conexión lo exige con `ENCRYPT=yes` y `TrustServerCertificate=no`.
 - Usuario de SQL con permisos de solo lectura sobre `DB_SEED_BILLING_TRX.dbo.FE_COMPROBANTES_PROC_INDIV` y `FE_COMPROBANTES_PROC_XML`, y sobre `SEED_BILLING.dbo.FE_COMPROBANTES_PROVEEDOR` y `GE_DATOS_COMPANIAS` para el envío.
-- Un token SAS de Azure con permiso de **listado** sobre el contenedor del primer Data Lake y de **escritura/creación** sobre el segundo. Por defecto el mismo `DL_SAS_TOKEN` sirve para ambos.
+- Un token SAS de Azure por cada Data Lake: permiso de **listado** para el primero y de **escritura/creación** para el segundo. Un SAS no sirve en otra cuenta ni en otro contenedor, porque la firma los incluye.
 - Salida a internet hacia `https://cel.sri.gob.ec` para descargar el XML autorizado. El WS del SRI es público y no usa credenciales.
 - Dependencias:
 
@@ -59,9 +59,10 @@ El código carga `.env` con `python-dotenv` usando `load_dotenv(override=True)`:
 | `SQL_PASSWORD` | Contraseña. Se escribe entre llaves en la cadena ODBC. |
 | `DL_ACCOUNT_URL` | URL de la cuenta de Data Lake, por ejemplo `https://<cuenta>.dfs.core.windows.net`. |
 | `DL_FILESYSTEM` | Contenedor ("filesystem") donde están los comprobantes. |
-| `DL_SAS_TOKEN` | Query string del SAS. Se concatena tal cual al final de la URL; no debe empezar con `?`. Se usa para listar el DL1 y para subir al DL2. |
+| `DL_SAS_TOKEN` | Query string del SAS del primer Data Lake. Se concatena tal cual al final de la URL; no debe empezar con `?`. Solo se usa para listar el DL1. |
 | `DL_ACCOUNT_URL_2` | URL de la cuenta del segundo Data Lake (recepción de XML). Opcional: solo se usa en el modo envío. |
 | `DL_FILESYSTEM_2` | Contenedor del segundo Data Lake. Opcional, junto con la variable anterior. |
+| `DL_SAS_TOKEN_2` | SAS generado en la cuenta y el contenedor del segundo Data Lake. Obligatorio en el modo envío. Tampoco debe empezar con `?`. |
 | `RUTA_SALIDA` | Carpeta local donde se guardan los Excel. Se crea si no existe. |
 | `WEB_HOST` | Interfaz donde escucha la API. Por defecto `127.0.0.1`. En el servidor Ubuntu, la IP de la VPN. |
 | `WEB_PORT` | Puerto de la API. Por defecto `8000`. |
@@ -369,7 +370,7 @@ Comportamiento actual de las filas sin claves: se guarda la fecha del día y las
 
 - No subir `.env` a Git. Usar un `.env.example` con nombres de variables y valores ficticios.
 - Si una credencial estuvo expuesta, rotarla: cambiar la contraseña de SQL y regenerar el SAS token. Borrar un commit no revoca una credencial.
-- El SAS debe tener solamente los permisos necesarios: listado en el primer Data Lake y escritura/creación en el segundo. El modo envío sobrescribe archivos existentes.
+- Cada Data Lake necesita su propio SAS: listado en el primero (`DL_SAS_TOKEN`) y escritura/creación en el segundo (`DL_SAS_TOKEN_2`). No se puede reutilizar uno en la otra cuenta. El mínimo del segundo es `cw` (create y write); el modo envío sobrescribe archivos existentes.
 - El XML descargado del SRI y las claves de acceso son datos sensibles: no se registran completos en el log.
 - La conexión a SQL ya es de solo lectura; mantenerlo así.
 - El reporte puede contener RUC y claves de acceso: tratarlo como dato sensible.
@@ -692,12 +693,12 @@ Reanudación:
 
 El worker:
 
-1. Verifica `DL_ACCOUNT_URL_2` y `DL_FILESYSTEM_2`; si faltan, el trabajo termina `fallido`.
+1. Verifica `DL_ACCOUNT_URL_2`, `DL_FILESYSTEM_2` y `DL_SAS_TOKEN_2`; si falta alguna, el trabajo termina `fallido` y el log nombra las que faltan.
 2. Busca el comprobante en SQL por suscriptor y clave, con `ORIGEN_INI = 'SRI'` y `ESTADO = 'VAS'`.
 3. Consulta `autorizacionComprobante` del WS del SRI: 3 intentos ante red o 5xx, esperas de 2 y 4 s y timeout de 30 s.
 4. Arma la ruta con la fecha de la clave y sube el XML con `overwrite=True`.
 
-Ruta destino, con el mismo `DL_SAS_TOKEN` del primer Data Lake:
+Ruta destino, con `DL_SAS_TOKEN_2`, el SAS generado en la cuenta y el contenedor del segundo Data Lake:
 
 ```text
 {id_suscriptor}/{RUC_DESTINATARIO}/{AAAA}/{MM}/{DD}/{tipo}/{clave}.xml
@@ -711,6 +712,7 @@ Resumen y errores:
 
 - Subida correcta: `{"ENVIADO": 1, "ERROR": 0}`.
 - Comprobante inexistente o fuera de `VAS`, clave no autorizada, RUC inválido o fallo de Azure: `{"ENVIADO": 0, "ERROR": 1}`, con el detalle en el log. El trabajo igual termina `completado`.
+- Un `AuthenticationFailed` de Azure casi siempre significa que `DL_SAS_TOKEN_2` está vencido, mal pegado o generado en otra cuenta o contenedor.
 - Un fallo de SQL o la falta de configuración del DL2 marcan el trabajo `fallido`.
 - La clave se registra enmascarada: primeros 8 y últimos 4 dígitos.
 
