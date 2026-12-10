@@ -24,9 +24,13 @@ def ruta_destino(id_suscriptor: str, ruc: str, clave: str) -> str:
     )
 
 
-def _contenedor() -> ContainerClient:
+def verificar_configuracion() -> None:
     if not DL_ACCOUNT_URL_2 or not DL_FILESYSTEM_2:
         raise RuntimeError("Faltan DL_ACCOUNT_URL_2 o DL_FILESYSTEM_2 en el archivo .env")
+
+
+def _contenedor() -> ContainerClient:
+    verificar_configuracion()
 
     cuenta = f"{DL_ACCOUNT_URL_2}?{DL_SAS_TOKEN.lstrip('?')}"
     return BlobServiceClient(cuenta).get_container_client(DL_FILESYSTEM_2)

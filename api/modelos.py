@@ -21,6 +21,11 @@ class CrearCompleto(BaseModel):
     anio: int | None = None
 
 
+class CrearEnvio(BaseModel):
+    id_suscriptor: str = Field(min_length=1)
+    clave: str = Field(min_length=1)
+
+
 class Progreso(BaseModel):
     actual: int = 0
     total: int | None = None

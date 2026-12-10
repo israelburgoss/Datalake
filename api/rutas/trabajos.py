@@ -9,6 +9,7 @@ from api.dependencias import obtener_motor
 from api.modelos import (
     ArchivosRespuesta,
     CrearCompleto,
+    CrearEnvio,
     CrearSuscriptor,
     CrearTrabajo,
     LogRespuesta,
@@ -17,6 +18,7 @@ from api.modelos import (
 )
 from api.servicios.analisis_completo import preparar_parametros as preparar_completo
 from api.servicios.analisis_suscriptor import preparar_parametros as preparar_suscriptor
+from api.servicios.envio import preparar_parametros as preparar_envio
 from api.servicios.trabajos import MotorTrabajos, TrabajoInvalido, TrabajoNoEncontrado
 from src.claves_manuales import leer_cola
 from src.fechas import meses_disponibles
@@ -139,6 +141,23 @@ def crear_completo(
 
     try:
         return motor.crear("completo", parametros)
+    except TrabajoInvalido as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/envio", response_model=TrabajoRespuesta, status_code=201)
+def crear_envio(
+    datos: CrearEnvio,
+    motor: MotorTrabajos = Depends(obtener_motor),
+) -> dict:
+    parametros = datos.model_dump()
+    try:
+        preparar_envio(parametros)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    try:
+        return motor.crear("envio", parametros)
     except TrabajoInvalido as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

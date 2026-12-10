@@ -235,5 +235,150 @@ with (
 assert contenedor.url.startswith("https://recepcionxml.blob.core.windows.net/recepcion")
 assert "sv=1" in contenedor.url
 
-print("verificar_envio: Fases 1-2 (SRI, ruta y subida al DL2) OK")
+# --- Fase 4: worker y endpoint de envio ---
+import tempfile
+import time
+
+from fastapi.testclient import TestClient
+
+from api.main import app
+from api.servicios import envio
+from api.servicios.trabajos import MotorTrabajos
+
+
+class ContextoFalso:
+    def __init__(self):
+        self.lineas = []
+        self.progresos = []
+        self.resumenes = []
+
+    def log(self, mensaje):
+        self.lineas.append(mensaje)
+
+    def progreso(self, actual, total=None, unidad=""):
+        self.progresos.append((actual, total, unidad))
+
+    def resumen(self, datos):
+        self.resumenes.append(datos)
+
+    def cancelado(self):
+        return False
+
+
+def ejecutar_envio(*, comprobante=None, error_sri=None):
+    """Corre el worker con SQL, SRI y subida simulados y devuelve lo observado."""
+    enviados = []
+    ctx = ContextoFalso()
+
+    def consultar(clave):
+        if error_sri:
+            raise error_sri
+        return xml
+
+    with (
+        patch.object(envio, "verificar_configuracion"),
+        patch.object(envio, "obtener_comprobante_envio", return_value=comprobante),
+        patch.object(envio, "obtener_xml_autorizado", side_effect=consultar),
+        patch.object(
+            envio,
+            "subir_xml",
+            side_effect=lambda ruta, contenido: enviados.append((ruta, contenido)),
+        ),
+    ):
+        resultado = envio.ejecutar(ctx, {"id_suscriptor": "16", "clave": CLAVE})
+
+    return ctx, resultado, enviados
+
+
+xml = "<factura/>"
+comprobante = {"CLAVE_ACCESO": CLAVE, "RUC_DESTINATARIO": "0990017514001"}
+DESTINO_COMPROBANTE = f"16/0990017514001/2026/12/09/07/{CLAVE}.xml"
+ctx, resultado, enviados = ejecutar_envio(comprobante=comprobante)
+assert resultado["resumen"] == {"ENVIADO": 1, "ERROR": 0}
+assert resultado["ruta"] == DESTINO_COMPROBANTE
+assert enviados == [(DESTINO_COMPROBANTE, xml)]
+assert ctx.progresos == [(0, 1, "comprobantes"), (1, 1, "comprobantes")]
+assert ctx.resumenes == [{"ENVIADO": 1, "ERROR": 0}]
+assert any("ENVIADO" in linea and DESTINO_COMPROBANTE in linea for linea in ctx.lineas)
+assert any("..." in linea for linea in ctx.lineas)
+
+# Sin fila en SQL, error y no se consulta al SRI.
+ctx, resultado, enviados = ejecutar_envio(comprobante=None)
+assert resultado["resumen"] == {"ENVIADO": 0, "ERROR": 1}
+assert resultado["ruta"] is None and enviados == []
+assert any("no existe" in linea for linea in ctx.lineas)
+
+# El SRI falla: se registra el error y el trabajo no se cae.
+ctx, resultado, enviados = ejecutar_envio(
+    comprobante=comprobante, error_sri=sri.SRIError("no autorizado")
+)
+assert resultado["resumen"] == {"ENVIADO": 0, "ERROR": 1}
+assert enviados == []
+
+# Un RUC inválido no intenta subir nada.
+ctx, resultado, enviados = ejecutar_envio(
+    comprobante={"CLAVE_ACCESO": CLAVE, "RUC_DESTINATARIO": "123"}
+)
+assert resultado["resumen"] == {"ENVIADO": 0, "ERROR": 1}
+assert enviados == []
+
+# Validaciones previas: clave, fecha y suscriptor.
+for parametros in (
+    {"id_suscriptor": "abc", "clave": CLAVE},
+    {"id_suscriptor": "16", "clave": "123"},
+    {"id_suscriptor": "16", "clave": "31132026" + "07" + "0" * 39},
+):
+    try:
+        envio.preparar_parametros(parametros)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(f"Debía rechazar {parametros}")
+
+# Sin configuración del DL2 el trabajo falla entero.
+with patch.object(envio, "verificar_configuracion", side_effect=RuntimeError("Faltan variables")):
+    try:
+        envio.ejecutar(ContextoFalso(), {"id_suscriptor": "16", "clave": CLAVE})
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("Debía fallar sin configuración del DL2")
+
+# --- Endpoint POST /api/trabajos/envio ---
+with tempfile.TemporaryDirectory() as temporal:
+    motor = MotorTrabajos(Path(temporal) / "trabajos", max_ligeros=1, max_pesados=1)
+    motor.registrar("envio", lambda ctx, parametros: ctx.resumen({"ENVIADO": 1}))
+    app.state.motor = motor
+    cliente = TestClient(app)
+
+    respuesta = cliente.post(
+        "/api/trabajos/envio", json={"id_suscriptor": "16", "clave": CLAVE}
+    )
+    assert respuesta.status_code == 201
+    assert respuesta.json()["tipo"] == "envio"
+
+    limite = time.time() + 5
+    detalle = respuesta.json()
+    while time.time() < limite:
+        detalle = cliente.get(f"/api/trabajos/{detalle['id']}").json()
+        if detalle["estado"] in {"completado", "fallido", "cancelado"}:
+            break
+        time.sleep(0.02)
+    assert detalle["estado"] == "completado"
+    assert detalle["resumen"] == {"ENVIADO": 1}
+
+    corta = cliente.post("/api/trabajos/envio", json={"id_suscriptor": "16", "clave": "123"})
+    assert corta.status_code == 400
+    assert "49" in corta.json()["detail"]
+
+    mal_id = cliente.post("/api/trabajos/envio", json={"id_suscriptor": "abc", "clave": CLAVE})
+    assert mal_id.status_code == 400
+    assert "numérico" in mal_id.json()["detail"]
+
+    sin_clave = cliente.post("/api/trabajos/envio", json={"id_suscriptor": "16"})
+    assert sin_clave.status_code == 422
+
+    motor.detener()
+
+print("verificar_envio: Fases 1-4 (SRI, DL2, SQL, worker y API) OK")
 
