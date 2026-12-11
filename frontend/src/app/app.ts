@@ -266,7 +266,10 @@ export class App implements OnDestroy {
   }
 
   puedeReanudar(trabajo: Trabajo): boolean {
-    return trabajo.tipo === 'completo' && ['fallido', 'cancelado'].includes(trabajo.estado);
+    return (
+      ['completo', 'envio'].includes(trabajo.tipo) &&
+      ['fallido', 'cancelado'].includes(trabajo.estado)
+    );
   }
 
   abrirResumen(trabajo: Trabajo): void {

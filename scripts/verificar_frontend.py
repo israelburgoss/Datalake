@@ -50,6 +50,9 @@ bundle = "".join(
 assert "Enviar XML" in bundle
 assert "Por rango" in bundle
 
+app_ts = (FRONTEND / "src" / "app" / "app.ts").read_text(encoding="utf-8")
+assert "['completo', 'envio']" in app_ts
+
 proxy = json.loads((FRONTEND / "proxy.conf.json").read_text(encoding="utf-8"))
 assert proxy["/api"]["target"] == "http://127.0.0.1:8000"
 
