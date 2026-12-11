@@ -283,11 +283,12 @@ from api.servicios.trabajos import MotorTrabajos
 
 
 class ContextoFalso:
-    def __init__(self, cancelar_despues=None):
+    def __init__(self, cancelar_despues=None, carpeta=None):
         self.lineas = []
         self.progresos = []
         self.resumenes = []
         self.cancelar_despues = cancelar_despues
+        self.carpeta = Path(carpeta) if carpeta else Path(tempfile.mkdtemp())
 
     def log(self, mensaje):
         self.lineas.append(mensaje)
@@ -329,14 +330,18 @@ def ejecutar_envio(*, comprobante=None, error_sri=None):
     return ctx, resultado, enviados
 
 
-def ejecutar_rango(*, filas, error_claves=(), cancelar_despues=None):
+def ejecutar_rango(
+    *, filas, error_claves=(), error_inesperado=(), cancelar_despues=None, carpeta=None
+):
     """Corre el worker del rango con SQL, SRI y subida simulados."""
     enviados = []
-    ctx = ContextoFalso(cancelar_despues=cancelar_despues)
+    ctx = ContextoFalso(cancelar_despues=cancelar_despues, carpeta=carpeta)
 
     def consultar(clave):
         if clave in error_claves:
             raise sri.SRIError("no autorizado")
+        if clave in error_inesperado:
+            raise RuntimeError("fallo inesperado")
         return xml
 
     with (
@@ -414,6 +419,68 @@ ctx, resultado, enviados = ejecutar_rango(filas=filas, error_claves={otra})
 assert resultado["resumen"] == {"ENVIADO": 1, "ERROR": 1}
 assert [ruta for ruta, _ in enviados] == [f"16/0990017514001/2026/12/09/07/{CLAVE}.xml"]
 assert any("ERROR" in linea and "..." in linea for linea in ctx.lineas)
+
+# Un error inesperado en una clave tampoco corta el rango.
+ctx, resultado, enviados = ejecutar_rango(filas=filas, error_inesperado={otra})
+assert resultado["resumen"] == {"ENVIADO": 1, "ERROR": 1}
+assert [ruta for ruta, _ in enviados] == [f"16/0990017514001/2026/12/09/07/{CLAVE}.xml"]
+assert any("RuntimeError: fallo inesperado" in linea for linea in ctx.lineas)
+
+# --- Reanudar: el checkpoint evita reenviar lo que ya salió ---
+with tempfile.TemporaryDirectory() as temporal:
+    ctx, resultado, enviados = ejecutar_rango(
+        filas=filas, error_claves={otra}, carpeta=temporal
+    )
+    assert resultado["resumen"] == {"ENVIADO": 1, "ERROR": 1}
+    assert (Path(temporal) / "enviados.txt").read_text(encoding="utf-8").split() == [CLAVE]
+
+    ctx, resultado, enviados = ejecutar_rango(filas=filas, carpeta=temporal)
+    assert [ruta for ruta, _ in enviados] == [
+        f"16/0990017514001/2026/12/09/07/{otra}.xml"
+    ]
+    assert resultado["resumen"] == {"ENVIADO": 2, "ERROR": 0}
+    assert any("Reanudando: 1" in linea for linea in ctx.lineas)
+    assert ctx.progresos[0] == (1, 2, "comprobantes")
+    assert set((Path(temporal) / "enviados.txt").read_text(encoding="utf-8").split()) == {
+        CLAVE,
+        otra,
+    }
+
+    # Con todo enviado no se vuelve a consultar el SRI.
+    ctx, resultado, enviados = ejecutar_rango(filas=filas, carpeta=temporal)
+    assert enviados == []
+    assert resultado["resumen"] == {"ENVIADO": 2, "ERROR": 0}
+
+# --- Reanudar un trabajo anterior: reconstruye el avance desde el log ---
+with tempfile.TemporaryDirectory() as temporal:
+    carpeta = Path(temporal)
+    (carpeta / "log.txt").write_text(
+        "[10:00:00] Trabajo iniciado\n"
+        f"[10:00:01] {envio.enmascarar(CLAVE)} | ENVIADO a cualquier/ruta.xml\n"
+        f"[10:00:02] {envio.enmascarar(otra)} | ERROR: no autorizado\n",
+        encoding="utf-8",
+    )
+    ctx, resultado, enviados = ejecutar_rango(filas=filas, carpeta=carpeta)
+    assert [ruta for ruta, _ in enviados] == [
+        f"16/0990017514001/2026/12/09/07/{otra}.xml"
+    ]
+    assert resultado["resumen"] == {"ENVIADO": 2, "ERROR": 0}
+    assert any("Reanudando: 1" in linea for linea in ctx.lineas)
+    assert set((carpeta / "enviados.txt").read_text(encoding="utf-8").split()) == {
+        CLAVE,
+        otra,
+    }
+
+# Si el log no coincide con la lista actual, se reenvía todo.
+with tempfile.TemporaryDirectory() as temporal:
+    carpeta = Path(temporal)
+    (carpeta / "log.txt").write_text(
+        f"[10:00:01] {envio.enmascarar('0' * 49)} | ENVIADO a x.xml\n",
+        encoding="utf-8",
+    )
+    ctx, resultado, enviados = ejecutar_rango(filas=filas, carpeta=carpeta)
+    assert len(enviados) == 2
+    assert any("No se pudo reconstruir" in linea for linea in ctx.lineas)
 
 # Un rango sin comprobantes no falla: queda 0/0.
 ctx, resultado, enviados = ejecutar_rango(filas=[])
@@ -538,7 +605,22 @@ with tempfile.TemporaryDirectory() as temporal:
     assert sin_clave.status_code == 400
     assert "fecha" in sin_clave.json()["detail"].lower()
 
-    motor.detener()
+    motor.detener(esperar=True)
+
+# El envío queda registrado como reanudable: botón web y recuperación tras reinicio.
+from api import dependencias
+
+with tempfile.TemporaryDirectory() as temporal:
+    with (
+        patch.object(dependencias, "WEB_ESTADO_DIR", Path(temporal) / "trabajos"),
+        patch.object(MotorTrabajos, "registrar") as registrar,
+        patch.object(MotorTrabajos, "recuperar"),
+    ):
+        motor_registro = dependencias.crear_motor()
+
+    llamadas = {llamada.args[0]: llamada.kwargs for llamada in registrar.call_args_list}
+    assert llamadas["envio"].get("reanudable") is True
+    motor_registro.detener()
 
 print("verificar_envio: Fases 1-4 (SRI, DL2, SQL, worker y API) OK")
 

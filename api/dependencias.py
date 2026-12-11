@@ -23,7 +23,7 @@ def crear_motor() -> MotorTrabajos:
     motor.registrar("archivo", ejecutar_archivo)
     motor.registrar("suscriptor", ejecutar_suscriptor)
     motor.registrar("completo", ejecutar_completo, pesado=True, reanudable=True)
-    motor.registrar("envio", ejecutar_envio)
+    motor.registrar("envio", ejecutar_envio, reanudable=True)
     motor.recuperar()
     return motor
 
