@@ -583,7 +583,7 @@ salida/        # Excel generados
 - Cola ligera: hasta `WEB_MAX_LIGEROS` trabajos de archivo/suscriptor/envío a la vez.
 - Cola pesada: hasta `WEB_MAX_PESADOS` análisis completos a la vez (por defecto uno).
 - La cancelación es cooperativa: el worker la revisa entre unidades de trabajo.
-- Al iniciar la API se recuperan los trabajos interrumpidos: los reanudables (el completo) se reencolan con una línea `Reanudado tras reinicio del servidor`; el resto se marca `fallido`.
+- Al iniciar la API se recuperan los trabajos interrumpidos: los reanudables (el completo y el envío) se reencolan con una línea `Reanudado tras reinicio del servidor`; el resto se marca `fallido`.
 - Los trabajos terminales se borran al superar `WEB_TTL_HORAS`.
 - Los IDs son UUID hexadecimales de 32 caracteres; cualquier otro valor responde `404`.
 
@@ -595,7 +595,7 @@ POST /api/trabajos                     {tipo, parametros}
 POST /api/trabajos/archivo             multipart: archivo (.txt/.xlsx) e id_suscriptor opcional
 POST /api/trabajos/suscriptor          {id_suscriptor, anio, mes_desde, mes_hasta}
 POST /api/trabajos/completo            {anio}
-POST /api/trabajos/envio               {id_suscriptor, clave}
+POST /api/trabajos/envio               {id_suscriptor, clave} o {id_suscriptor, desde, hasta}
 GET  /api/trabajos/opciones            años, meses y cantidad de suscriptores
 GET  /api/trabajos?limite=20
 GET  /api/trabajos/{id}
@@ -604,12 +604,14 @@ GET  /api/trabajos/{id}/archivos
 GET  /api/trabajos/{id}/resumen-suscriptores  conteo por suscriptor y por mes
 GET  /api/trabajos/{id}/descarga       Excel único o ZIP con todos
 POST /api/trabajos/{id}/cancelar
-POST /api/trabajos/{id}/reanudar       solo completos fallidos o cancelados
+POST /api/trabajos/{id}/reanudar       completos y envíos fallidos o cancelados
 ```
 
 La descarga decide el formato por la cantidad real de archivos en `salida/`: uno devuelve el `.xlsx`; varios devuelven un `.zip`.
 
 Un completo que se cortó por una desconexión se reanuda desde el botón **Reanudar** o con `POST /api/trabajos/{id}/reanudar`. Mantiene los suscriptores ya guardados en `progreso.json` y sus Excel; continúa por el primero que no terminó. Los tipos que no son reanudables devuelven `400`.
+
+Un envío fallido o cancelado también se reanuda. Saltea las claves que ya están en `enviados.txt` y reintenta las que dieron `ERROR`. Si el trabajo se creó antes de existir ese archivo, reconstruye el avance desde el log y verifica que las máscaras coincidan con la lista actual; si no coinciden, reenvía el rango completo.
 
 ### 14.3 Modo archivo
 
@@ -716,6 +718,7 @@ El worker:
    Modo rango: trae todas las claves del suscriptor con `ORIGEN_INI = 'SRI'` y `ESTADO = 'VAS'` dentro del rango. `FECHA_EMISION` es `datetime2`, así que el fin se consulta como `< hasta + 1 día` para incluir el día completo.
 3. Consulta `autorizacionComprobante` del WS del SRI: 3 intentos ante red o 5xx, esperas de 2 y 4 s y timeout de 30 s.
 4. Arma la ruta con la fecha de la clave y sube el XML con `overwrite=True`.
+5. Después de cada subida correcta agrega la clave a `enviados.txt` en la carpeta del trabajo. Al reanudar saltea esas claves; un trabajo anterior sin ese archivo reconstruye el avance desde el log y, si no coincide con la lista actual, reenvía todo el rango.
 
 El archivo guardado es el bloque `<autorizacion>` que devuelve el SRI, con el comprobante en CDATA, igual que los XML que ya están en el contenedor:
 
@@ -745,15 +748,17 @@ Resumen y errores:
 
 - Subida correcta: `{"ENVIADO": 1, "ERROR": 0}`.
 - Comprobante inexistente o fuera de `VAS`, clave no autorizada, RUC inválido o fallo de Azure: `{"ENVIADO": 0, "ERROR": 1}`, con el detalle en el log. El trabajo igual termina `completado`.
-- Modo rango: procesa una clave por vez con progreso `n/total`; cada falla suma `ERROR` y sigue con la siguiente. Al final el resumen cuenta los `ENVIADO` y `ERROR` del lote.
+- Modo rango: procesa una clave por vez con progreso `n/total`; cada falla suma `ERROR` y sigue con la siguiente. Al final el resumen cuenta los `ENVIADO` y `ERROR` del lote, incluidos los ya enviados en una corrida anterior.
+- Un error inesperado en una clave se registra con su tipo (`ERROR: RuntimeError: ...`) y no aborta el rango.
+- Reanudar saltea las claves de `enviados.txt`, reintenta las que dieron `ERROR` y no vuelve a consultar el SRI por las ya subidas.
 - Un rango sin comprobantes VAS termina `completado` con `{"ENVIADO": 0, "ERROR": 0}` y lo deja en el log.
-- Cancelar termina el comprobante en curso y no empieza el siguiente; lo ya enviado queda enviado.
+- Cancelar termina el comprobante en curso y no empieza el siguiente; lo ya enviado queda enviado y en `enviados.txt`.
 - Un `AuthenticationFailed` de Azure casi siempre significa que `DL_SAS_TOKEN_2` está vencido, mal pegado o generado en otra cuenta o contenedor.
 - Un fallo de SQL o la falta de configuración del DL2 marcan el trabajo `fallido`.
-- En modo rango, un fallo de SQL al traer la lista aborta el trabajo; los fallos del SRI o de Azure por clave solo suman `ERROR`.
+- En modo rango, un fallo de SQL al traer la lista aborta el trabajo; los fallos del SRI, de Azure o inesperados por clave solo suman `ERROR`.
 - La clave se registra enmascarada: primeros 8 y últimos 4 dígitos.
 
-El envío no genera archivos locales, así que no tiene descarga. No actualiza `ENVIADO_DATALAKE` ni hace una sola consulta al SRI con todas las claves; en modo rango las consulta de a una.
+El envío no genera archivos de salida, así que no tiene descarga. No actualiza `ENVIADO_DATALAKE` ni hace una sola consulta al SRI con todas las claves; en modo rango las consulta de a una.
 
 ### 14.7 Frontend
 
@@ -766,7 +771,7 @@ La pantalla:
 - Trabajo activo: estado, progreso, resumen por estado, archivos generados y descarga (`.xlsx` o `.zip`). El completo muestra los libros parciales a medida que termina cada suscriptor, sin esperar al final.
 - En un completo, al hacer click en los conteos `OK`, `OK-FIRMADO` o `NOT FOUND` se abre una ventana emergente con el desglose por suscriptor y una fila de totales. Al hacer click en un suscriptor, la misma ventana muestra su desglose por mes, con **Volver** para regresar al listado. Se cierra con **Cerrar**, click afuera o `Esc`.
 - Log de solo lectura en un recuadro tipo terminal; consulta `GET /api/trabajos/{id}/log?desde=N` cada 1,5 s y solo pide las líneas nuevas.
-- Botón Cancelar mientras el trabajo no terminó.
+- Botón Cancelar mientras el trabajo no terminó. **Reanudar** aparece en un completo o en un envío fallido/cancelado; en el envío saltea los XML ya subidos.
 - Lista de trabajos recientes; al elegir uno se retoma su log y su descarga.
 
 Desarrollo:
