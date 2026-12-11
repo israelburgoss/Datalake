@@ -68,7 +68,7 @@ def _bloque_autorizacion(respuesta: bytes | str, comprobante: str) -> str:
     # El SRI manda el comprobante escapado; los archivos del Data Lake lo llevan en CDATA.
     cdata = "<![CDATA[" + comprobante.replace("]]>", "]]]]><![CDATA[>") + "]]>"
     autorizacion = _COMPROBANTE.sub(
-        f"<comprobante>{cdata}</comprobante>", bloque.group(0), count=1
+        lambda _: f"<comprobante>{cdata}</comprobante>", bloque.group(0), count=1
     )
     salida = f"{DECLARACION}\n{autorizacion}"
 

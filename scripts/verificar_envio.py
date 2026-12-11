@@ -133,6 +133,15 @@ bloque = sri.obtener_xml_autorizado(CLAVE, sesion=SesionFalsa(RespuestaFalsa(res
 assert f"<comprobante><![CDATA[{XML}]]></comprobante>" in bloque
 assert "&lt;?xml" not in bloque
 
+# Una barra invertida seguida de un dígito en el comprobante no debe leerse como grupo de re.sub.
+con_barras = XML.replace("</factura>", "<detalle>Ruta C:\\4\\datos</detalle></factura>")
+escapado = con_barras.replace("<", "&lt;").replace(">", "&gt;")
+bloque = sri.obtener_xml_autorizado(
+    CLAVE, sesion=SesionFalsa(RespuestaFalsa(respuesta_soap(comprobante=escapado)))
+)
+assert f"<comprobante><![CDATA[{con_barras}]]></comprobante>" in bloque
+assert "Ruta C:\\4\\datos" in bloque
+
 # Sin comprobante no hay nada que subir.
 for vacio in ("", "   "):
     try:
